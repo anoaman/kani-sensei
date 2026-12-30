@@ -853,7 +853,7 @@ export default function TestView({
                 <InspectCard
                   card={inspect}
                   onOpenRelated={openRelated}
-                  mnemonicOpen={!feedback.correct}
+                  showEnglish={!feedback.correct}
                 />
               ) : null}
               <div className="reveal-actions">

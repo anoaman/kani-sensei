@@ -60,6 +60,18 @@ function TodayRead({ go }) {
 function TodayTarget({ today, go }) {
   const { done, total, completed, streak } = today;
   const left = total - done;
+  const [busy, setBusy] = useState(false);
+
+  async function addMore() {
+    setBusy(true);
+    try {
+      await api.dailyMore();
+      go("/today");
+    } catch {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className={`today-target${completed ? " complete" : ""}`}>
       <div className="today-head">
@@ -68,7 +80,7 @@ function TodayTarget({ today, go }) {
       </div>
       <div className="today-count">
         <b>{done}</b><span>/ {total}</span>
-        <em>{completed ? "✓ cleared" : `${left} to go`}</em>
+        <em>{!left ? "✓ cleared" : completed ? `${left} extra to go` : `${left} to go`}</em>
       </div>
       <div className="today-pips" style={{ gridTemplateColumns: `repeat(${total}, 1fr)` }} aria-label={`${done} of ${total} done`}>
         {Array.from({ length: total }, (_, i) => <i key={i} className={i < done ? "on" : ""} />)}
@@ -79,11 +91,13 @@ function TodayTarget({ today, go }) {
             ? <><span className="streak">{streak}-day streak</span>{completed ? "" : " on the line"}</>
             : completed ? "Streak starts today" : "Finish it to start a streak"}
         </span>
-        {completed ? null : (
+        {left ? (
           <button className="go-btn" onClick={() => go("/today")}>
-            {done ? "Finish today's set" : "Start today's set"}
+            {completed ? "Do the extras" : done ? "Finish today's set" : "Start today's set"}
           </button>
-        )}
+        ) : today.more ? (
+          <button className="ghost-btn" onClick={addMore} disabled={busy}>5 more</button>
+        ) : null}
       </div>
     </div>
   );
@@ -105,25 +119,8 @@ const MODE_COPY = {
   check: (n) => `${n} items left to check`,
 };
 
-function WarmUp({ levels }) {
-  const started = levels.filter((level) => level.started).map((level) => level.level);
-  const min = started.length ? Math.min(...started) : 1;
-  const max = started.length ? Math.max(...started) : 3;
-  return (
-    <QuickQuiz
-      key={`${min}-${max}`}
-      kicker="One-breath warm-up"
-      meta={`${started.length ? `Your levels ${min === max ? min : `${min}–${max}`}` : "Levels 1–3"} · 5 items`}
-      start={() => api.startDrill({
-        min_level: min, max_level: max, count: 5, kind: "recall", pool: "decay",
-        modes: ["meaning", "reading"], object_types: ["kanji", "vocabulary"],
-      })}
-    />
-  );
-}
-
-// Five typed questions, misses come back. Used by the home warm-up and the
-// phone gate; `done` replaces the default finish screen. A drill carrying
+// Five typed questions, misses come back. Used by the phone gate;
+// `done` replaces the default finish screen. A drill carrying
 // `question_seconds` is timed: `onSeen(question)` starts the server's clock
 // and returns what's left on it.
 export function QuickQuiz({ kicker, meta, start, onFinished, onSeen, done, autoFocus = false }) {
@@ -140,7 +137,7 @@ export function QuickQuiz({ kicker, meta, start, onFinished, onSeen, done, autoF
   const composing = useRef(false);
   const timedOut = useRef(null);
   const inputRef = useRef(null);
-  // Don't grab focus (and pop a phone keyboard) until the warm-up is in use.
+  // Don't grab focus (and pop a phone keyboard) until the quiz is in use.
   const engaged = useRef(autoFocus);
   const reported = useRef(false);
   const question = session?.questions?.[index];
@@ -330,7 +327,7 @@ export function QuickQuiz({ kicker, meta, start, onFinished, onSeen, done, autoF
   );
 }
 
-function Notebook({ go }) {
+export function Notebook({ go }) {
   const [stats, setStats] = useState(null);
   const [openId, setOpenId] = useState(null);
   useEffect(() => {
@@ -490,7 +487,7 @@ export default function Home({ go }) {
           </p>
           {today?.total ? <TodayTarget today={today} go={go} /> : null}
           <TodayRead go={go} />
-          {next && !(today?.total && !today.completed) ? (
+          {next && !today?.total ? (
             <div className="home-next">
               <button
                 className="go-btn"
@@ -507,16 +504,7 @@ export default function Home({ go }) {
         </div>
         <KanjiField sky={sky} onOpenLevel={(level) => go(`/level/${level}`)} />
       </section>
-      <Notebook go={go} />
       <Sky sky={sky} levels={levels} go={go} />
-      <section className="warmup-section">
-        <div className="warmup-copy">
-          <p className="kicker">Before you go</p>
-          <h2>One breath.</h2>
-          <p className="muted">Five quick items from your levels. No stakes: it doesn't touch your course, just tells you how warm you are.</p>
-        </div>
-        <WarmUp levels={levels} />
-      </section>
     </main>
   );
 }

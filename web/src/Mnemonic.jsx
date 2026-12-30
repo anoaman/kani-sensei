@@ -28,27 +28,31 @@ function typeOf(item) {
 }
 
 // The hint for the half that was just missed: its mnemonic, then the look-alikes.
-export function MissHint({ card, promptType }) {
+// `parts` adds what it's built from, on meaning misses only.
+export function MissHint({ card, promptType, parts = false }) {
   if (!card) return null;
   const mnemonic = promptType === "reading" ? card.mnemonic?.reading : card.mnemonic?.meaning;
   const similar = card.similar || [];
-  if (!mnemonic && !similar.length) return null;
+  const components = parts && promptType !== "reading" ? card.components || [] : [];
+  if (!mnemonic && !similar.length && !components.length) return null;
   return (
     <div className="miss-hint">
       {mnemonic ? <Mnemonic text={mnemonic} /> : null}
-      {similar.length ? (
-        <div className="lesson-parts">
-          <p className="kicker">Looks like</p>
-          <div className="glyph-row">
-            {similar.map((part) => (
-              <span key={part.subject_id} className={`glyph-chip t-${typeOf(part)}`}>
-                <span className="glyph" lang="ja">{part.characters || "・"}</span>
-                <span className="meta">{part.meaning}</span>
-              </span>
-            ))}
+      {[["Made of", components], ["Looks like", similar]].map(([label, items]) => (
+        items.length ? (
+          <div className="lesson-parts" key={label}>
+            <p className="kicker">{label}</p>
+            <div className="glyph-row">
+              {items.map((part) => (
+                <span key={part.subject_id} className={`glyph-chip t-${typeOf(part)}`}>
+                  <span className="glyph" lang="ja">{part.characters || "・"}</span>
+                  <span className="meta">{part.meaning}</span>
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null
+      ))}
     </div>
   );
 }

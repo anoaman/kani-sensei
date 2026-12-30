@@ -23,15 +23,16 @@ function GlyphChip({ item, onOpen }) {
   );
 }
 
-export default function InspectCard({ card, onOpenRelated, mnemonicOpen = false }) {
-  const [showMnemonic, setShowMnemonic] = useState(mnemonicOpen);
-  const [showEnglish, setShowEnglish] = useState(mnemonicOpen);
+// After a miss the hint above already shows the mnemonic, so only the English opens.
+export default function InspectCard({ card, onOpenRelated, showEnglish: englishOpen = false }) {
+  const [showMnemonic, setShowMnemonic] = useState(false);
+  const [showEnglish, setShowEnglish] = useState(englishOpen);
   const audioRef = useRef(null);
 
   useEffect(() => {
-    setShowMnemonic(mnemonicOpen);
-    setShowEnglish(mnemonicOpen);
-  }, [card?.subject_id, mnemonicOpen]);
+    setShowMnemonic(false);
+    setShowEnglish(englishOpen);
+  }, [card?.subject_id, englishOpen]);
 
   if (!card) return null;
 
