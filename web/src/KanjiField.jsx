@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { onThemeChange } from "./theme.jsx";
 
 // One of your kanji painted with a brush, stroke by stroke in real stroke
 // order, on a practice-paper grid. Holds, fades like drying ink, next one.
@@ -133,7 +134,8 @@ export default function KanjiField({ sky, onOpenLevel }) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      ctx.fillStyle = "#191714";
+      // Read the variable, not the canvas colour: under reduced motion that one still holds the old theme here.
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--ink").trim();
       plan.forEach((stroke, s) => {
         for (let i = 0; i < (counts[s] || 0); i += 1) stamp(ctx, stroke.points[i], stroke.points[i - 1], stroke.sweep, s + 1);
       });
@@ -159,7 +161,7 @@ export default function KanjiField({ sky, onOpenLevel }) {
       drawn = plan.map((stroke) => stroke.points.length);
       paintUpTo(drawn);
       if (!plan.length) return undefined;
-      if (reduced) return undefined;
+      if (reduced) return onThemeChange(() => paintUpTo(drawn));
     }
 
     const began = performance.now();
@@ -187,11 +189,13 @@ export default function KanjiField({ sky, onOpenLevel }) {
 
     const observer = new ResizeObserver(() => { size(); paintUpTo(drawn); });
     observer.observe(canvas);
+    const stopTheme = onThemeChange(() => paintUpTo(drawn));
     return () => {
       alive = false;
       window.cancelAnimationFrame(frame);
       window.clearTimeout(timer);
       observer.disconnect();
+      stopTheme();
     };
   }, [strokes, glyphs.length]);
 

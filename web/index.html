@@ -6,6 +6,17 @@
     <title>Kani Sensei</title>
     <meta name="description" content="Re-enter WaniKani without drowning in the pile." />
     <meta name="theme-color" content="#f2ede2" />
+    <script>
+      // Set before the first paint so a dark phone never flashes the light page. Same rule as theme.jsx.
+      (function () {
+        var choice = null;
+        try { choice = localStorage.getItem("kani-theme"); } catch (e) {}
+        if (choice !== "dark" && choice !== "light") {
+          choice = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.dataset.theme = choice;
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Kani Sensei" />

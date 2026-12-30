@@ -337,7 +337,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
                 </div>
               ) : null}
               {feedback.level_passed ? <div className="unlock-note">Level {item.level} passed.</div> : null}
-              {details && feedback.inspect ? <InspectCard card={feedback.inspect} /> : null}
+              {details && feedback.inspect ? <InspectCard card={feedback.inspect} showEnglish={!feedback.correct} /> : null}
               <div className="reveal-actions">
                 <button className="primary-btn" onClick={next}>Continue <kbd>Enter</kbd></button>
                 {feedback.inspect ? <button className="ghost-btn" onClick={() => setDetails(!details)}>{details ? "Hide details" : "Item details"}</button> : null}
