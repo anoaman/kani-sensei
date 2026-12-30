@@ -45,6 +45,15 @@ Most level 1 kanji have a single part, usually themselves, which is why
 "tap the parts" isn't used for everything. `exercise.js` picks the exercise;
 `npm test` in `web/` covers it.
 
+## Type and colour
+
+- PT Serif for headings and big numbers, Lato for everything else, Noto Serif
+  JP for Japanese. PT Serif and Lato only come in 400 and 700, so those are
+  the only weights used.
+- Light is bone white `#f9f7f2`, dark is near-black `#111111`. The dotted
+  paper texture is gone. The same two values live in `styles.css`,
+  `theme.jsx`, `index.html` and the manifest.
+
 ## Not changed
 
 Scheduling, grading, the API and the database. Practice rounds and the phone

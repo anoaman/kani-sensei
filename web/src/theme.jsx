@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 // index.html sets data-theme before the first paint with the same rule.
 const THEME_KEY = "kani-theme";
 const THEME_EVENT = "kani-theme";
-const PAPER = { light: "#f2ede2", dark: "#161410" };
+const PAPER = { light: "#f9f7f2", dark: "#111111" };
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
 function themeChoice() {
