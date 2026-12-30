@@ -3,14 +3,27 @@ import { toKana } from "wanakana";
 import { api } from "./api.js";
 import { MissExercise, StageMove, useVisibleFrame } from "./DrillParts.jsx";
 import { exerciseFor } from "./exercise.js";
-import { TodayRead } from "./Home.jsx";
 import InspectCard from "./InspectCard.jsx";
 import { Glyph } from "./LevelPages.jsx";
 import { MissHint } from "./Mnemonic.jsx";
 import { SoundToggle, soundEnabled } from "./sound.jsx";
+import TodayRead from "./TodayRead.jsx";
 
 const TYPE_LABEL = { radical: "Radical", kanji: "Kanji", vocabulary: "Vocabulary", kana_vocabulary: "Vocabulary" };
 const RETRY_GAP = 3;
+const WIB = 7 * 3600 * 1000;
+// With a mouse the first question can take the cursor; on a phone that needs a tap.
+const HAS_MOUSE = window.matchMedia("(pointer: fine)").matches;
+
+// The day's set rolls over at WIB midnight.
+const wibDay = () => new Date(Date.now() + WIB).toISOString().slice(0, 10);
+
+function leftToday() {
+  const wib = new Date(Date.now() + WIB);
+  const mins = 24 * 60 - (wib.getUTCHours() * 60 + wib.getUTCMinutes());
+  const h = Math.floor(mins / 60);
+  return h ? `${h}h ${mins % 60}m left today` : `${mins}m left today`;
+}
 
 export const MODE_INFO = {
   check: { title: "Check", verb: "Check", note: "First try decides. Clean answers go straight to Guru; misses go to Relearn." },
@@ -71,7 +84,27 @@ function LastSentence({ pick }) {
   );
 }
 
-export default function CourseSession({ level, mode, daily = false, go, onFocus }) {
+function TodayHead({ today }) {
+  const { done, total, completed, streak, back } = today;
+  const left = total - done;
+  return (
+    <header className="today-head">
+      <h1>{completed ? `${left} extra to go.` : `${left} to go today.`}</h1>
+      <div className="today-pips" role="img" style={{ gridTemplateColumns: `repeat(${total}, 1fr)` }} aria-label={`${done} of ${total} done`}>
+        {Array.from({ length: total }, (_, i) => <i key={i} className={i < done ? "on" : ""} />)}
+      </div>
+      <p className="today-line">
+        {streak ? <span className="streak">{streak}-day streak</span>
+          : <span>{back ? "Been a while. Easy ones first." : completed ? "Streak starts today" : "Finish to start a streak"}</span>}
+        {completed ? null : <span>{leftToday()}</span>}
+      </p>
+    </header>
+  );
+}
+
+// `inline` is the Today screen: the first question sits on the page, and using it opens the
+// full-screen drill. Both are this one component, so the input (and the keyboard) survives.
+export default function CourseSession({ level, mode, daily = false, inline = false, empty = null, go, onFocus, onSettled }) {
   const [phase, setPhase] = useState("loading");
   const [items, setItems] = useState({});
   const [cards, setCards] = useState({}); // subject_id -> card, for the closing sentence
@@ -97,7 +130,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   const type = typeOf(item);
   const isReading = current?.prompt_type === "reading";
   const drilling = phase === "quiz" && Boolean(current && item);
-  const frame = useVisibleFrame(drilling);
+  const frame = useVisibleFrame(drilling && !inline);
   const exercise = useMemo(
     () => (feedback && !feedback.correct ? exerciseFor(feedback.inspect, current?.prompt_type) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -105,9 +138,11 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   );
 
   useEffect(() => {
-    onFocus?.(phase === "quiz" ? "drill" : false);
+    onFocus?.(phase === "quiz" && !inline ? "drill" : false);
     return () => onFocus?.(false);
-  }, [phase, onFocus]);
+  }, [phase, inline, onFocus]);
+
+  useEffect(() => { onSettled?.(phase === "done" || phase === "empty"); }, [phase, onSettled]);
 
   useEffect(() => {
     const url = feedback?.inspect?.audio_url;
@@ -133,21 +168,37 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
     try {
       const data = daily ? await api.daily() : await api.courseQueue(level, mode);
       const list = data.items || [];
-      if (daily) setToday({ done: data.done, total: data.total, streak: data.streak, completed: data.completed, more: data.more });
+      if (daily) setToday(data);
       setItems(Object.fromEntries(list.map((entry) => [entry.subject_id, entry])));
       setQueue(shuffle(list.flatMap(promptsFor)));
       setPhase(list.length ? "quiz" : daily && data.total ? "done" : "empty");
     } catch (err) {
       setError(err.message || "Could not load");
-      setPhase("empty");
+      setPhase("failed");
     }
   }
 
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [level, mode, daily]);
 
+  // A phone app is resumed, not reopened: don't show yesterday's set.
   useEffect(() => {
-    if (phase === "quiz" && !feedback && inputRef.current) inputRef.current.focus();
-  }, [phase, feedback, current]);
+    if (!today?.day) return undefined;
+    const onShow = () => { if (document.visibilityState === "visible" && today.day !== wibDay()) load(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today?.day]);
+
+  // Leaving the drill part-way: Today picks up at the next question.
+  useEffect(() => { if (inline) inputRef.current?.blur(); }, [inline]);
+  useEffect(() => {
+    if (inline && feedback) next();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inline, feedback]);
+
+  useEffect(() => {
+    if (phase === "quiz" && !feedback && (!inline || HAS_MOUSE)) inputRef.current?.focus({ preventScroll: true });
+  }, [phase, feedback, current, inline]);
 
   function bump() {
     setShake(true);
@@ -159,6 +210,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
     const raw = isReading ? toKana((typed || "").toLowerCase()) : typed;
     const text = (raw || "").trim();
     if (!gaveUp && !text) return;
+    if (inline) go("/today");
     setBusy(true);
     setError("");
     try {
@@ -228,7 +280,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
     setQueue(rest);
     if (!rest.length) setPhase("done");
     // iOS only opens the keyboard from inside a tap, so this can't wait for the effect.
-    else inputRef.current?.focus();
+    else if (!inline) inputRef.current?.focus();
   }
 
   // The one button under the question: check, then the quick exercise after a miss, then on.
@@ -254,6 +306,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   }, [practice]);
 
   async function addMore() {
+    if (inline) go("/today");
     setPhase("loading");
     try {
       await api.dailyMore();
@@ -278,7 +331,8 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
       : (feedback?.inspect?.meanings || []).join(", ");
     const label = !feedback ? "Check" : practice === "on" ? "Skip" : exercise && !practice ? "Got it" : "Continue";
     return (
-      <section className="drill" ref={frame} aria-label={title}>
+      <section className={`drill${inline ? " inline" : ""}`} ref={frame} aria-label={title}>
+        {inline ? <TodayHead today={today} /> : (
         <header className="drill-bar">
           <button type="button" className="icon-btn" aria-label={daily ? "Back to Today" : `Back to level ${level}`} onClick={() => go(backTo)}>×</button>
           <div className="drill-pips" role="img" aria-label={`${cleared} of ${total} done`}>
@@ -287,6 +341,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
           <b className="drill-count">{cleared}/{total}</b>
           <SoundToggle compact />
         </header>
+        )}
 
         <div className={`drill-card${shake ? " shake" : ""}`}>
           <div className={`prompt-band t-${type}${isReading ? " reading" : ""}`}>
@@ -338,6 +393,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
             spellCheck={false}
             enterKeyHint={feedback ? "next" : "go"}
             tabIndex={feedback && !feedback.correct ? -1 : 0}
+            onFocus={() => { if (inline && !HAS_MOUSE) go("/today"); }}
             onKeyDown={(event) => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
             onChange={(event) => {
               if (feedback || busy) return;
@@ -370,8 +426,8 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   }
 
   return (
-    <section className="panel focus-panel">
-      {phase === "done" ? null : (
+    <section className={inline ? "today-rest" : "panel focus-panel"}>
+      {phase === "done" || inline ? null : (
         <div className="section-head level-head">
           <div>
             <button className="quiet-link" onClick={() => go(backTo)}>{daily ? "← Today" : `← Level ${level}`}</button>
@@ -382,11 +438,12 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
       {error ? <div className="error">{error}</div> : null}
 
       {phase === "loading" ? <p className="muted">Loading…</p> : null}
+      {phase === "failed" ? <button className="primary-btn" onClick={load}>Try again</button> : null}
 
-      {phase === "empty" ? (
+      {phase === "empty" ? empty || (
         <div className="surface">
-          <p>{daily ? "Nothing is due right now. Start a level to fill today's set." : `Nothing in ${info.title.toLowerCase()} on this level right now.`}</p>
-          <button className="primary-btn" onClick={() => go(daily ? "/levels" : `/level/${level}`)}>{daily ? "Pick a level" : `Back to level ${level}`}</button>
+          <p>Nothing in {info.title.toLowerCase()} on this level right now.</p>
+          <button className="primary-btn" onClick={() => go(`/level/${level}`)}>Back to level {level}</button>
         </div>
       ) : null}
 
@@ -395,23 +452,27 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
           <h1>{daily ? "Done for today." : `${info.title} done.`}</h1>
           <p className="finish-line">
             {daily && today ? <span className="streak">{today.streak || 1}-day streak</span> : null}
-            {stats.answered ? <span>{Math.round((stats.correct / stats.answered) * 100)}% of answers right</span> : null}
+            {stats.answered && !inline ? <span>{Math.round((stats.correct / stats.answered) * 100)}% of answers right</span> : null}
           </p>
-          <div className="glyph-row">
-            {stats.done.map((done) => (
-              <span key={done.subject_id} className={`glyph-chip t-${typeOf(done)}`}>
-                <Glyph item={done} className="glyph" />
-                <span className="meta">{done.stage_name}</span>
-              </span>
-            ))}
-          </div>
-          {stats.passed ? <p className="unlock-note">{level ? `Level ${level}` : "Level"} passed.</p> : null}
-          {lastSentence ? <LastSentence pick={lastSentence} /> : null}
+          {inline ? null : (
+            <>
+              <div className="glyph-row">
+                {stats.done.map((done) => (
+                  <span key={done.subject_id} className={`glyph-chip t-${typeOf(done)}`}>
+                    <Glyph item={done} className="glyph" />
+                    <span className="meta">{done.stage_name}</span>
+                  </span>
+                ))}
+              </div>
+              {stats.passed ? <p className="unlock-note">{level ? `Level ${level}` : "Level"} passed.</p> : null}
+              {lastSentence ? <LastSentence pick={lastSentence} /> : null}
+            </>
+          )}
           {daily ? <TodayRead go={go} /> : null}
           <div className="reveal-actions">
             {daily ? (
               <>
-                <button className="primary-btn" onClick={() => go("dojo")}>Done</button>
+                {inline ? null : <button className="primary-btn" onClick={() => go("dojo")}>Done</button>}
                 {today?.more ? <button className="ghost-btn" onClick={addMore}>5 more</button> : null}
               </>
             ) : (

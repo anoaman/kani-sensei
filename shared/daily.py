@@ -6,6 +6,9 @@ other relearns, then unchecked items. Caps keep one group from taking the
 whole day. An item counts the first time a round of it finishes. Finishing the
 set completes the day; consecutive completed days are the streak. Extras can
 be added after that and never put the streak back at risk.
+
+After a week away the first set is the opposite: the strongest items, to make
+starting easy. It goes back to normal once one item of it is done.
 """
 
 from __future__ import annotations
@@ -24,6 +27,8 @@ from shared.course import (
 )
 
 DAILY_SIZE = 5
+# Days without finishing an item before the next set starts easy.
+BREAK_DAYS = 7
 # Share of the seats that level-passing kanji may take while others wait.
 KANJI_SHARE = 0.6
 
@@ -47,16 +52,23 @@ def _order(item):
     return (tier, first, item["level"], TYPE_ORDER.get(item["type"], 3), item["position"], item["id"])
 
 
-def build_set(items, size):
+def _easy_order(item):
+    return (-item["stage"], item["wrong"], item["level"], TYPE_ORDER.get(item["type"], 3), item["position"], item["id"])
+
+
+def build_set(items, size, easy=False):
     """Pick a day's items from everything due. Returns subject ids.
 
     One seat in five is held for the oldest review and radicals get at most
     one in five. Anything held back by a cap fills seats nobody else can.
+    An easy set takes the strongest items instead; only the radical cap holds.
     """
-    ordered = sorted(items, key=_order)
+    ordered = sorted(items, key=_easy_order if easy else _order)
     fifth = max(1, size // 5)
     held = min(fifth, sum(1 for item in ordered if _tier(item) == _REVIEW))
     kanji_cap = ceil(size * KANJI_SHARE)
+    if easy:
+        held, kanji_cap = 0, size
     chosen, deferred = [], []
     kanji = radicals = others = 0
     for item in ordered:
@@ -121,11 +133,12 @@ def streak_from(days, current):
     return count
 
 
-def _pick(db, size, skip=()):
+def _pick(db, size, skip=(), easy=False):
     rows = db.execute(
         """
         select c.subject_id, s.object_type, c.level, c.srs_stage, c.available_at,
-               coalesce((s.raw->>'lesson_position')::int, 0), l.passed_at is not null
+               coalesce((s.raw->>'lesson_position')::int, 0), l.passed_at is not null,
+               coalesce(c.wrong_count, 0)
         from course_items c
         join wk_subjects s on s.id = c.subject_id
         left join course_levels l on l.level = c.level
@@ -141,11 +154,12 @@ def _pick(db, size, skip=()):
         [
             {
                 "id": int(subject_id), "type": object_type, "level": level, "stage": int(stage or 0),
-                "available_at": available_at or epoch, "position": position, "level_passed": passed,
+                "available_at": available_at or epoch, "position": position, "level_passed": passed, "wrong": wrong,
             }
-            for subject_id, object_type, level, stage, available_at, position, passed in rows
+            for subject_id, object_type, level, stage, available_at, position, passed, wrong in rows
         ],
         size,
+        easy,
     )
 
 
@@ -156,6 +170,18 @@ def _row(db, day):
         fetch=True,
     )
     return rows[0] if rows else None
+
+
+def _been_away(db, day):
+    """True when the last day with anything finished is a week or more back."""
+    rows = db.execute(
+        "select max(day) from daily_sets where cardinality(done_ids) > 0 and day < %s", [day], fetch=True
+    )
+    last = rows[0][0] if rows else None
+    if last is None:
+        return False
+    last = last if isinstance(last, date) else date.fromisoformat(str(last))
+    return (day - last).days >= BREAK_DAYS
 
 
 def _streak(db, day):
@@ -175,18 +201,19 @@ def fetch_daily(db, size=DAILY_SIZE, with_items=True):
     ensure_schema(db)
     day = today()
     row = _row(db, day)
+    back = not (row and row[1]) and _been_away(db, day)
     if row is None:
-        picked = _pick(db, size)
+        picked = _pick(db, size, easy=back)
         if picked:
             db.execute(
                 "insert into daily_sets (day, subject_ids) values (%s, %s) on conflict (day) do nothing",
                 [day, picked],
             )
             row = _row(db, day)
-    elif not row[1] and len(row[0]) > size:
-        # Built back when a day was 20 items and never started: use today's size.
-        picked = _pick(db, size)
-        if picked:
+    elif not row[1] and (back or len(row[0]) > size):
+        # Never started, and built before the easy set or the five-item day.
+        picked = _pick(db, size, easy=back)
+        if picked and picked != [int(x) for x in row[0]]:
             db.execute("update daily_sets set subject_ids = %s where day = %s", [picked, day])
             row = _row(db, day)
     subject_ids, done_ids, completed_at = row or ([], [], None)
@@ -203,6 +230,7 @@ def fetch_daily(db, size=DAILY_SIZE, with_items=True):
             "completed": completed_at is not None,
             "streak": _streak(db, day),
             "more": more,
+            "back": back,
             "items": [],
         }
     if remaining:
@@ -225,6 +253,7 @@ def fetch_daily(db, size=DAILY_SIZE, with_items=True):
         "completed": completed_at is not None or (bool(subject_ids) and not items),
         "streak": _streak(db, day),
         "more": more,
+        "back": back,
         "items": items,
     }
 

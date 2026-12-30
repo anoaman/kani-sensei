@@ -1,67 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { toKana } from "wanakana";
 import { api } from "./api.js";
+import CourseSession from "./CourseSession.jsx";
 import { InspectDrawer } from "./InspectCard.jsx";
 import KanjiField from "./KanjiField.jsx";
-
-// Time until the day's set rolls over at WIB midnight.
-function leftToday() {
-  const wib = new Date(Date.now() + 7 * 3600 * 1000);
-  const mins = 24 * 60 - (wib.getUTCHours() * 60 + wib.getUTCMinutes());
-  const h = Math.floor(mins / 60);
-  return h ? `${h}h ${mins % 60}m left today` : `${mins}m left today`;
-}
-
-export function TodayRead({ go }) {
-  const [info, setInfo] = useState(null);
-  useEffect(() => {
-    api.readIndex().then(setInfo).catch(() => setInfo(null));
-  }, []);
-  if (!info?.catalog_ready || info.daily?.empty) return null;
-  const done = Boolean(info.daily?.finished);
-  return (
-    <button type="button" className={`today-read${done ? " done" : ""}`} onClick={() => go("/read/today")}>
-      <strong>Today's read</strong>
-      <span>{done ? "Finished" : "A short read from today's set"}</span>
-    </button>
-  );
-}
-
-function TodayTarget({ today, go }) {
-  const { done, total, completed, streak } = today;
-  const left = total - done;
-  const [busy, setBusy] = useState(false);
-
-  async function addMore() {
-    setBusy(true);
-    try {
-      await api.dailyMore();
-      go("/today");
-    } catch {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className={`today-target${completed ? " complete" : ""}`}>
-      <h1>{!left ? "Done for today." : completed ? `${left} extra to go.` : `${left} to go today.`}</h1>
-      <div className="today-pips" role="img" style={{ gridTemplateColumns: `repeat(${total}, 1fr)` }} aria-label={`${done} of ${total} done`}>
-        {Array.from({ length: total }, (_, i) => <i key={i} className={i < done ? "on" : ""} />)}
-      </div>
-      <p className="today-line">
-        {streak ? <span className="streak">{streak}-day streak</span> : <span>{completed ? "Streak starts today" : "Finish to start a streak"}</span>}
-        {completed ? null : <span>{leftToday()}</span>}
-      </p>
-      {left ? (
-        <button className="go-btn wide" onClick={() => go("/today")}>
-          {completed ? "Do the extras" : done ? "Carry on" : "Start"}
-        </button>
-      ) : null}
-      {completed ? <TodayRead go={go} /> : null}
-      {!left && today.more ? <button className="ghost-btn" onClick={addMore} disabled={busy}>5 more</button> : null}
-    </div>
-  );
-}
 
 function pickNext(levels) {
   const started = levels.filter((level) => level.started);
@@ -332,42 +274,41 @@ export function Notebook({ go }) {
   );
 }
 
-export default function Home({ go }) {
+function NothingDue({ levels, go }) {
+  const next = pickNext(levels || []);
+  return (
+    <div className="nothing-due">
+      <h1>Nothing due today.</h1>
+      {next ? (
+        <button className="go-btn wide" onClick={() => go(next.mode ? `/level/${next.level}/${next.mode}` : `/level/${next.level}`)}>
+          {next.mode ? `Continue level ${next.level}` : `Start level ${next.level}`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+// Today. `open` (the /today route) is the same screen with the drill filling it.
+export default function Home({ open, go, onFocus }) {
   const [levels, setLevels] = useState(null);
   const [sky, setSky] = useState(null);
-  const [today, setToday] = useState(undefined); // null: could not load
-  const [error, setError] = useState("");
+  const [settled, setSettled] = useState(false); // nothing left to answer
+  // On a phone the question gets the screen; the kanji come out once it's done.
+  const roomy = window.matchMedia("(min-width: 861px)").matches || settled;
 
   useEffect(() => {
-    Promise.all([api.levels(), api.sky()])
-      .then(([levelData, skyData]) => {
-        setLevels(levelData.levels);
-        setSky(skyData.levels);
-      })
-      .catch((err) => setError(err.message || "Could not load"));
-    api.daily(true).then(setToday).catch(() => setToday(null));
-  }, []);
+    if (!roomy || levels) return;
+    api.levels().then((data) => setLevels(data.levels)).catch(() => {});
+    api.sky().then((data) => setSky(data.levels)).catch(() => {});
+  }, [roomy, levels]);
 
-  if (error) return <div className="error global-error">{error}</div>;
-  if (!levels || !sky || today === undefined) return <div className="home-loading" lang="ja">おかえり</div>;
-
-  const next = pickNext(levels);
   return (
-    <main className="home">
+    <main className={`home${open ? " is-open" : ""}`}>
       <div className="home-welcome">
-        <p className="home-hello"><span lang="ja">おかえり</span>, Kibz</p>
-        {today?.total ? <TodayTarget today={today} go={go} /> : (
-          <div className="today-target">
-            <h1>Nothing due today.</h1>
-            {next ? (
-              <button className="go-btn wide" onClick={() => go(next.mode ? `/level/${next.level}/${next.mode}` : `/level/${next.level}`)}>
-                {next.mode ? `Continue level ${next.level}` : `Start level ${next.level}`}
-              </button>
-            ) : null}
-          </div>
-        )}
+        {open ? null : <p className="home-hello"><span lang="ja">おかえり</span>, Kibz</p>}
+        <CourseSession daily inline={!open} go={go} onFocus={onFocus} onSettled={setSettled} empty={<NothingDue levels={levels} go={go} />} />
       </div>
-      <KanjiField sky={sky} onOpenLevel={(level) => go(`/level/${level}`)} />
+      {!open && roomy && sky ? <KanjiField sky={sky} onOpenLevel={(level) => go(`/level/${level}`)} /> : null}
     </main>
   );
 }

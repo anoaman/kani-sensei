@@ -58,7 +58,7 @@ export const api = {
     request("/api/gate?action=seen", { method: "POST", body: JSON.stringify({ gate_id: gateId, question_id: questionId }) }),
   gateFinish: (gateId) =>
     request("/api/gate?action=finish", { method: "POST", body: JSON.stringify({ gate_id: gateId }) }),
-  daily: (summary = false) => request(`/api/course?action=daily${summary ? "&summary=1" : ""}`),
+  daily: () => request("/api/course?action=daily"),
   dailyMore: () => request("/api/course?action=more", { method: "POST", body: "{}" }),
   courseAnswer: (body) =>
     request("/api/course?action=answer", { method: "POST", body: JSON.stringify(body) }),

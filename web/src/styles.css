@@ -384,15 +384,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .home { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); gap: 64px; align-items: center; padding: 34px 0 70px; }
 .home-hello { margin: 0 0 6px; color: var(--ink-soft); font-size: 16px; }
 .home-hello span { color: var(--ver); font-family: var(--jp); font-weight: 700; }
-.today-target { display: grid; gap: 16px; max-width: 480px; }
-.today-target h1 { margin: 0; font-family: var(--serif); font-size: clamp(38px, 5vw, 56px); line-height: 1.05; letter-spacing: -.01em; }
-.today-target .ghost-btn { justify-self: start; min-height: 44px; }
-.today-target .today-read { margin-top: 0; }
+.home.is-open { grid-template-columns: 1fr; align-items: start; }
+.home-welcome { min-width: 0; }
+.today-head, .nothing-due { display: grid; gap: 14px; }
+.today-head h1, .nothing-due h1 { margin: 0; font-family: var(--serif); font-size: clamp(38px, 5vw, 56px); line-height: 1.05; letter-spacing: -.01em; }
 .today-pips { display: grid; gap: 4px; }
 .today-pips i { height: 10px; border-radius: 2px; background: var(--line); }
 .today-pips i.on { background: var(--ver); }
 .today-line { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 14px; color: var(--ink-soft); }
-.home-loading { flex: 1; display: grid; place-items: center; min-height: 60vh; font-family: var(--jp); font-size: 42px; color: var(--ink-soft); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .35; } }
 
 .warmup { position: relative; padding: 22px 24px 24px; border: 1px solid var(--ink); border-radius: 4px; background: var(--surface); box-shadow: 8px 8px 0 -1px var(--paper-deep), 8px 8px 0 0 var(--line); }
@@ -775,6 +774,21 @@ button.menu-row { cursor: pointer; }
 .finish .reveal-actions { margin-top: 20px; }
 .finish .reveal-actions > * { min-width: 120px; }
 .item-group .item-tile { background: var(--surface); }
+
+/* The first question, sitting on Today. */
+.drill.inline { position: static; display: block; height: auto; max-width: 520px; }
+.drill.inline > * { max-width: none; }
+.drill.inline .drill-card { container-type: inline-size; overflow: visible; margin-top: 18px; padding: 0; }
+.drill.inline .drill-glyph { min-height: 168px; }
+.drill.inline .drill-glyph .chars { font-size: min(120px, calc(84cqw / var(--n, 1))); }
+.drill.inline .drill-glyph .glyph-img { width: 120px; }
+.drill.inline .drill-dock { padding: 10px 0 0; border-top: 0; }
+.today-rest .finish { margin: 0; }
+
+@media (max-width: 860px) {
+  .drill.inline .drill-glyph { min-height: clamp(168px, calc(100dvh - 600px), 320px); }
+  .drill.inline .drill-glyph .chars { font-size: min(clamp(120px, calc(100dvh - 700px), 170px), calc(84cqw / var(--n, 1))); }
+}
 
 /* --- Drill -------------------------------------------------------------- */
 html.is-drilling, html.is-drilling body { overflow: hidden; }

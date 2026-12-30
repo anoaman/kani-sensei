@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
-import { TodayRead } from "./Home.jsx";
+import TodayRead from "./TodayRead.jsx";
 
 export function CatalogNote() {
   return (

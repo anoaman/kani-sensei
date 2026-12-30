@@ -247,7 +247,7 @@ export default function App() {
           ) : null}
         </header>
       ) : null}
-      {view === "dojo" ? <Home go={navigate} /> : null}
+      {view === "dojo" || view === "today" ? <Home open={view === "today"} go={navigate} onFocus={setFocus} /> : null}
       {view === "session" ? <TestView key={window.location.search} data={NO_SNAPSHOT} title="Practice" onHome={() => navigate("dojo")} onRead={() => navigate("/read/today")} onFocus={setFocus} /> : null}
       {view === "levels" ? <LevelIndex go={navigate} /> : null}
       {view === "level" ? <LevelPage key={pathname} level={levelFromPath(pathname)} go={navigate} /> : null}
@@ -255,7 +255,6 @@ export default function App() {
         <CourseSession key={pathname} level={levelFromPath(pathname)} mode={pathname.split("/")[3]} go={navigate} onFocus={setFocus} />
       ) : null}
       {view === "gate" ? <Gate go={navigate} /> : null}
-      {view === "today" ? <CourseSession key={pathname} daily go={navigate} onFocus={setFocus} /> : null}
       {view === "continue" ? <ContinueRoute key={pathname} level={levelFromPath(pathname)} go={navigate} /> : null}
       {view === "read" ? <ReadIndex go={navigate} /> : null}
       {view === "read-feed" ? <ReadFeed go={navigate} /> : null}
