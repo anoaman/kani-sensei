@@ -3,7 +3,8 @@
 GET  /api/course?action=levels            level index with course status
 GET  /api/course?level=N                  level page: items by type + course summary
 GET  /api/course?action=queue&level=N&mode=check|relearn|reviews|ahead
-GET  /api/course?action=daily[&summary=1] today's set: remaining items, progress, streak
+GET  /api/course?action=daily[&summary=1] today's set: remaining items, progress, streak,
+                                          and whether it is an easy one after a break
 GET  /api/course?action=sky               every item as a dot, for the home map
 POST /api/course?action=start   {level}                     start/restart a level
 POST /api/course?action=answer  {subject_id, prompt_type, text | gave_up, second_look}

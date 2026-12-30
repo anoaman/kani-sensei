@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
-import TestView from "./TestView.jsx";
-import Gate from "./Gate.jsx";
-import CourseSession from "./CourseSession.jsx";
+import DrillSession from "./DrillSession.jsx";
+import { practiceFromQuery } from "./rounds.js";
 import { LevelIndex, LevelPage } from "./LevelPages.jsx";
 import Home, { Notebook } from "./Home.jsx";
 import ReadIndex from "./ReadIndex.jsx";
@@ -33,7 +32,6 @@ function viewFromPath(pathname) {
   if (pathname.startsWith("/session") || pathname.startsWith("/drill")) return "session";
   if (pathname.startsWith("/levels")) return "levels";
   if (pathname.startsWith("/today")) return "today";
-  if (pathname.startsWith("/gate")) return "gate";
   if (pathname.startsWith("/read/today")) return "read-today";
   if (pathname.startsWith("/read/feed")) return "read-feed";
   if (pathname.startsWith("/read/story/")) return "read-story";
@@ -113,7 +111,7 @@ function Practice({ navigate, onClose }) {
     localStorage.setItem(FOCUS_KEY, JSON.stringify(next));
     const types = next.type === "mixed" ? "radical,kanji,vocabulary" : next.type;
     onClose();
-    navigate("session", { min: next.min, max: next.max, count: next.count, types, pool: "decay", go: 1 });
+    navigate("session", { min: next.min, max: next.max, count: next.count, types, pool: "decay" });
   }
 
   return (
@@ -145,10 +143,8 @@ function Practice({ navigate, onClose }) {
   );
 }
 
-const NO_SNAPSHOT = {}; // links into a round always name their levels
-
 const TABS = [
-  ["/", "今", "Today", ["dojo", "today", "gate"]],
+  ["/", "今", "Today", ["dojo", "today"]],
   ["/levels", "段", "Levels", ["levels", "level", "course", "continue", "web"]],
   ["/read", "読", "Read", ["read", "read-feed", "read-level", "read-story", "read-passage", "read-today"]],
 ];
@@ -199,6 +195,7 @@ export default function App() {
   const [focus, setFocus] = useState(false);
   const [customize, setCustomize] = useState(() => wantsCustomize(window.location.pathname));
   const [lookup, setLookup] = useState(null);
+  const [visit, setVisit] = useState(0); // the same practice link twice is a new round
 
   useEffect(() => {
     const handler = () => {
@@ -228,6 +225,7 @@ export default function App() {
     window.history.pushState({}, "", `${path}${query}`);
     setView(viewFromPath(path));
     setPathname(window.location.pathname);
+    setVisit((value) => value + 1);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -247,15 +245,15 @@ export default function App() {
           ) : null}
         </header>
       ) : null}
-      {view === "dojo" ? <Home go={navigate} /> : null}
-      {view === "session" ? <TestView key={window.location.search} data={NO_SNAPSHOT} title="Practice" onHome={() => navigate("dojo")} onRead={() => navigate("/read/today")} onFocus={setFocus} /> : null}
+      {view === "dojo" || view === "today" ? <Home open={view === "today"} go={navigate} onFocus={setFocus} /> : null}
+      {view === "session" ? (
+        <DrillSession key={`${visit}${window.location.search}`} practice={practiceFromQuery(window.location.search)} go={navigate} onFocus={setFocus} />
+      ) : null}
       {view === "levels" ? <LevelIndex go={navigate} /> : null}
       {view === "level" ? <LevelPage key={pathname} level={levelFromPath(pathname)} go={navigate} /> : null}
       {view === "course" ? (
-        <CourseSession key={pathname} level={levelFromPath(pathname)} mode={pathname.split("/")[3]} go={navigate} onFocus={setFocus} />
+        <DrillSession key={pathname} level={levelFromPath(pathname)} mode={pathname.split("/")[3]} go={navigate} onFocus={setFocus} />
       ) : null}
-      {view === "gate" ? <Gate go={navigate} /> : null}
-      {view === "today" ? <CourseSession key={pathname} daily go={navigate} onFocus={setFocus} /> : null}
       {view === "continue" ? <ContinueRoute key={pathname} level={levelFromPath(pathname)} go={navigate} /> : null}
       {view === "read" ? <ReadIndex go={navigate} /> : null}
       {view === "read-feed" ? <ReadFeed go={navigate} /> : null}
