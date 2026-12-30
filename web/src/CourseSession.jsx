@@ -8,13 +8,10 @@ import { SoundToggle, soundEnabled } from "./sound.jsx";
 
 const TYPE_LABEL = { radical: "Radical", kanji: "Kanji", vocabulary: "Vocabulary", kana_vocabulary: "Vocabulary" };
 const RETRY_GAP = 3;
-const RELEARN_GAP = 4;
-// Relearn walks an item up to Guru in one sitting, a few passes at most.
-const MAX_PASSES = 4; // three clean passes reach Guru, plus one slip of slack
 
 export const MODE_INFO = {
-  check: { title: "Check", verb: "Check", note: "One look per item. Clean answers go straight to Guru; misses go to Relearn." },
-  relearn: { title: "Relearn", verb: "Relearn", note: "No waiting. Three clean passes, spaced out, and an item is back on Guru." },
+  check: { title: "Check", verb: "Check", note: "First try decides. Clean answers go straight to Guru; misses go to Relearn." },
+  relearn: { title: "Relearn", verb: "Relearn", note: "One round a day. Three clean rounds and an item is back on Guru." },
   reviews: { title: "Reviews", verb: "Review", note: "Due on real time. This is where it sticks or slips." },
   ahead: { title: "Study ahead", verb: "Study ahead", note: "Early practice. Right answers don't move items up; misses still count." },
 };
@@ -37,53 +34,35 @@ function typeOf(item) {
   return type === "kana_vocabulary" ? "vocabulary" : type;
 }
 
-function LessonCard({ card, index, total }) {
-  const type = typeOf(card);
-  const readings = card.readings || [];
+// The easiest indexed sentence for an item, else WaniKani's first one.
+function sentenceFor(card) {
+  const found = card?.sightings?.examples?.[0] || card?.sentence;
+  return found?.ja ? found : null;
+}
+
+// Something missed today, a word before a lone kanji; else anything from the round.
+function pickSentence(cards, missed) {
+  const rank = (card) => (missed.has(card.subject_id) ? 0 : 2) + (typeOf(card) === "vocabulary" ? 0 : 1);
+  const card = Object.values(cards).filter(sentenceFor).sort((a, b) => rank(a) - rank(b))[0];
+  return card ? { card, missed: missed.has(card.subject_id), ...sentenceFor(card) } : null;
+}
+
+function LastSentence({ pick }) {
+  const [english, setEnglish] = useState(false);
+  const word = pick.card.characters || "";
+  // Verbs and adjectives change their ending, so fall back to the stem.
+  const mark = [word, word.slice(0, -1)].find((part) => part && pick.ja.includes(part));
+  const at = mark ? pick.ja.indexOf(mark) : -1;
   return (
-    <div className="lesson-card">
-      <div className={`prompt-band t-${type}`}>
-        <span>{TYPE_LABEL[type]} · relearn {index + 1} of {total}</span>
-      </div>
-      <div className="lesson-glyph"><Glyph item={card} className="chars" /></div>
-      <div className="lesson-facts">
-        <div>
-          <p className="kicker">Meaning</p>
-          <p className="fact-main">{card.meaning}</p>
-          {card.meanings?.length > 1 ? <p className="muted">Also: {card.meanings.filter((m) => m !== card.meaning).join(", ")}</p> : null}
-        </div>
-        {card.needs_reading && readings.length ? (
-          <div>
-            <p className="kicker">Reading</p>
-            <p className="fact-main" lang="ja">{readings.map((r) => r.reading).join("、")}</p>
-            <p className="muted">{[...new Set(readings.map((r) => r.type))].join(" / ")}</p>
-          </div>
-        ) : null}
-      </div>
-      {[["Made of", card.components], ["Looks like", card.similar]].map(([label, parts]) => (
-        parts?.length ? (
-          <div className="lesson-parts" key={label}>
-            <p className="kicker">{label}</p>
-            <div className="glyph-row">
-              {parts.map((part) => (
-                <span key={part.subject_id} className={`glyph-chip t-${typeOf(part)}`}>
-                  <span className="glyph" lang="ja">{part.characters || "・"}</span>
-                  <span className="meta">{part.meaning}</span>
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : null
-      ))}
-      <div className="lesson-mnemonics">
-        {card.mnemonic?.meaning ? <><p className="kicker">Meaning mnemonic</p><Mnemonic text={card.mnemonic.meaning} /></> : null}
-        {card.needs_reading && card.mnemonic?.reading ? <><p className="kicker">Reading mnemonic</p><Mnemonic text={card.mnemonic.reading} /></> : null}
-      </div>
-      {card.sentence ? (
-        <div className="lesson-sentence">
-          <p lang="ja">{card.sentence.ja}</p>
-          <p className="muted">{card.sentence.en}</p>
-        </div>
+    <div className="last-sentence">
+      <p className="kicker">{pick.missed ? "One you missed, in a sentence" : "One from this round, in a sentence"}</p>
+      <p className="last-ja" lang="ja">
+        {at < 0 ? pick.ja : <>{pick.ja.slice(0, at)}<mark>{mark}</mark>{pick.ja.slice(at + mark.length)}</>}
+      </p>
+      {pick.en ? (
+        english
+          ? <p className="muted">{pick.en}</p>
+          : <button type="button" className="text-btn" onClick={() => setEnglish(true)}>Show English</button>
       ) : null}
     </div>
   );
@@ -92,8 +71,8 @@ function LessonCard({ card, index, total }) {
 export default function CourseSession({ level, mode, daily = false, go, onFocus }) {
   const [phase, setPhase] = useState("loading");
   const [items, setItems] = useState({});
-  const [cards, setCards] = useState([]);
-  const [cardIndex, setCardIndex] = useState(0);
+  const [cards, setCards] = useState({}); // subject_id -> card, for the closing sentence
+  const [missed, setMissed] = useState(() => new Set());
   const [queue, setQueue] = useState([]);
   const [typed, setTyped] = useState("");
   const [hint, setHint] = useState("");
@@ -103,7 +82,6 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [stats, setStats] = useState({ answered: 0, correct: 0, done: [], passed: false });
-  const [passes, setPasses] = useState({});
   const [today, setToday] = useState(null); // daily: { done, total, streak, completed }
   const composing = useRef(false);
   const inputRef = useRef(null);
@@ -115,18 +93,21 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   const isReading = current?.prompt_type === "reading";
 
   useEffect(() => {
-    onFocus?.(phase === "quiz" || phase === "learn");
+    onFocus?.(phase === "quiz");
     return () => onFocus?.(false);
   }, [phase, onFocus]);
 
   useEffect(() => {
     const url = feedback?.inspect?.audio_url;
-    if (!url || !soundEnabled()) return undefined;
+    // Audio is the reading, so it stays quiet while that half is still to come.
+    const readingDone = current?.prompt_type === "reading" || feedback?.item_done;
+    if (!url || !readingDone || !soundEnabled()) return undefined;
     const audio = new Audio(url);
     audio.play().catch(() => {});
     return () => {
       audio.pause();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedback]);
 
   async function load() {
@@ -135,18 +116,15 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
     secondLook.current = false;
     setStats({ answered: 0, correct: 0, done: [], passed: false });
     setFeedback(null);
-    setPasses({});
+    setCards({});
+    setMissed(new Set());
     try {
       const data = daily ? await api.daily() : await api.courseQueue(level, mode);
       const list = data.items || [];
-      if (daily) setToday({ done: data.done, total: data.total, streak: data.streak, completed: data.completed });
+      if (daily) setToday({ done: data.done, total: data.total, streak: data.streak, completed: data.completed, more: data.more });
       setItems(Object.fromEntries(list.map((entry) => [entry.subject_id, entry])));
       setQueue(shuffle(list.flatMap(promptsFor)));
-      // Fresh relearns open with their teaching cards.
-      const fresh = list.filter((entry) => entry.card).map((entry) => ({ ...entry.card, needs_reading: entry.needs_reading }));
-      setCards(fresh);
-      setCardIndex(0);
-      setPhase(!list.length ? (daily && data.total ? "done" : "empty") : fresh.length ? "learn" : "quiz");
+      setPhase(list.length ? "quiz" : daily && data.total ? "done" : "empty");
     } catch (err) {
       setError(err.message || "Could not load");
       setPhase("empty");
@@ -193,11 +171,13 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
       }
       secondLook.current = false;
       setHint("");
-      // A missed check is the moment to see the card, so open it.
-      setDetails(!result.correct && result.mode === "check");
       if (result.daily) setToday((prev) => ({ ...prev, ...result.daily, streak: result.daily.streak ?? prev?.streak }));
       setFeedback(result);
-      if (!result.correct) bump();
+      if (result.inspect) setCards((prev) => ({ ...prev, [result.subject_id]: result.inspect }));
+      if (!result.correct) {
+        setMissed((prev) => new Set(prev).add(result.subject_id));
+        bump();
+      }
       setStats((prev) => {
         const done = result.item_done
           ? [...prev.done.filter((entry) => entry.subject_id !== result.subject_id), { ...items[current.subject_id], ...result }]
@@ -224,19 +204,9 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
     setTyped("");
     setDetails(false);
     let rest = queue.slice(1);
-    if (!result.correct && result.mode !== "check") {
+    if (!result.correct) {
       // The half stays open until it's right: bring it back in a few.
       rest.splice(Math.min(rest.length, RETRY_GAP), 0, current);
-    }
-    if (result.item_done && result.mode === "relearn" && result.stage < 5) {
-      const count = (passes[result.subject_id] || 0) + 1;
-      setPasses({ ...passes, [result.subject_id]: count });
-      if (count < MAX_PASSES) {
-        const entry = items[result.subject_id];
-        const again = promptsFor({ ...entry, prompts: entry.needs_reading ? ["meaning", "reading"] : ["meaning"] });
-        const at = Math.min(rest.length, RELEARN_GAP);
-        rest = [...rest.slice(0, at), ...again, ...rest.slice(at)];
-      }
     }
     if (result.item_done) {
       setItems((prev) => ({ ...prev, [result.subject_id]: { ...prev[result.subject_id], stage: result.stage, stage_name: result.stage_name } }));
@@ -248,16 +218,6 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   useEffect(() => {
     function onKey(event) {
       if (composing.current || event.repeat) return;
-      if (phase === "learn") {
-        if (event.key === "ArrowRight" || event.key === "Enter") {
-          event.preventDefault();
-          if (cardIndex < cards.length - 1) setCardIndex(cardIndex + 1);
-          else setPhase("quiz");
-        } else if (event.key === "ArrowLeft" && cardIndex > 0) {
-          setCardIndex(cardIndex - 1);
-        }
-        return;
-      }
       if (phase === "quiz" && feedback && event.key === "Enter") {
         event.preventDefault();
         next();
@@ -267,6 +227,19 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  async function addMore() {
+    setPhase("loading");
+    try {
+      await api.dailyMore();
+    } catch (err) {
+      setError(err.message || "Could not add more");
+      setPhase("done");
+      return;
+    }
+    load();
+  }
+
+  const lastSentence = phase === "done" ? pickSentence(cards, missed) : null;
   const info = daily ? { title: "Today's set" } : MODE_INFO[mode] || MODE_INFO.check;
   const title = daily ? "Today's set" : `Level ${level} · ${info.title}`;
   const backTo = daily ? "dojo" : `/level/${level}`;
@@ -283,7 +256,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
           <div className="muted session-tools">
             <span>
               {daily && today ? <><b>{today.done}/{today.total}</b> today · </> : null}
-              {remaining} items left · {stats.correct}/{stats.answered} correct
+              {remaining} {remaining === 1 ? "item" : "items"} left · {stats.correct}/{stats.answered} correct
             </span>
             <SoundToggle />
           </div>
@@ -295,28 +268,8 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
 
       {phase === "empty" ? (
         <div className="surface">
-          <p>{daily ? "Nothing to build today's set from yet. Start a level and it fills itself." : `Nothing in ${info.title.toLowerCase()} on this level right now.`}</p>
+          <p>{daily ? "Nothing is due right now. Start a level to fill today's set." : `Nothing in ${info.title.toLowerCase()} on this level right now.`}</p>
           <button className="primary-btn" onClick={() => go(daily ? "/levels" : `/level/${level}`)}>{daily ? "Pick a level" : `Back to level ${level}`}</button>
-        </div>
-      ) : null}
-
-      {phase === "learn" && cards[cardIndex] ? (
-        <div className="quiz-stage surface">
-          <LessonCard card={cards[cardIndex]} index={cardIndex} total={cards.length} />
-          <div className="lesson-nav">
-            <button className="ghost-btn" disabled={cardIndex === 0} onClick={() => setCardIndex(cardIndex - 1)}>← Back</button>
-            <div className="lesson-dots">
-              {cards.map((card, i) => (
-                <button key={card.subject_id} className={i === cardIndex ? "active" : ""} onClick={() => setCardIndex(i)} lang="ja">
-                  {card.characters || "・"}
-                </button>
-              ))}
-            </div>
-            {cardIndex < cards.length - 1
-              ? <button className="primary-btn" onClick={() => setCardIndex(cardIndex + 1)}>Next →</button>
-              : <button className="primary-btn" onClick={() => setPhase("quiz")}>Quiz me</button>}
-          </div>
-          <p className="note">These slipped. Read them, then prove it · ← → to move · Enter on the last card starts</p>
         </div>
       ) : null}
 
@@ -368,12 +321,10 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
                 : (feedback.inspect?.meanings || []).join(", ")}
               {feedback.submitted && (!feedback.correct || feedback.almost) ? <div className="meta">You said {feedback.submitted}</div> : null}
               {!feedback.correct && feedback.inspect ? (
-                <MissHint card={feedback.inspect} promptType={current.prompt_type} />
+                <MissHint card={feedback.inspect} promptType={current.prompt_type} parts />
               ) : null}
               {!feedback.correct ? (
-                <div className="meta">
-                  {feedback.mode === "check" ? "Into Relearn it goes. Here's the card." : "It comes back in a few. This miss counts."}
-                </div>
+                <div className="meta">It comes back in a few. This miss counts.</div>
               ) : null}
               {feedback.item_done && feedback.stage_name ? (
                 <div className={`stage-change ${feedback.stage < feedback.previous_stage || (feedback.mode === "check" && feedback.stage < 5) ? "down" : feedback.stage === feedback.previous_stage ? "" : "up"}`}>
@@ -382,10 +333,10 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
                     : feedback.stage === feedback.previous_stage
                       ? `Held at ${feedback.stage_name}`
                       : `${feedback.stage < feedback.previous_stage ? "↓" : "↑"} ${feedback.stage_name}`}
-                  {feedback.stage >= 5 && feedback.next_review_at ? ` · next review ${new Date(feedback.next_review_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}
+                  {feedback.next_review_at ? ` · next round ${new Date(feedback.next_review_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}
                 </div>
               ) : null}
-              {feedback.level_passed ? <div className="unlock-note">Level {level} passed.</div> : null}
+              {feedback.level_passed ? <div className="unlock-note">Level {item.level} passed.</div> : null}
               {details && feedback.inspect ? <InspectCard card={feedback.inspect} /> : null}
               <div className="reveal-actions">
                 <button className="primary-btn" onClick={next}>Continue <kbd>Enter</kbd></button>
@@ -415,10 +366,14 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
               </span>
             ))}
           </div>
-          {stats.passed ? <p className="unlock-note">Level {level} passed.</p> : null}
+          {stats.passed ? <p className="unlock-note">{level ? `Level ${level}` : "Level"} passed.</p> : null}
+          {lastSentence ? <LastSentence pick={lastSentence} /> : null}
           <div className="reveal-actions">
             {daily ? (
-              <button className="primary-btn" onClick={() => go("dojo")}>Home</button>
+              <>
+                <button className="primary-btn" onClick={() => go("dojo")}>Home</button>
+                {today?.more ? <button className="ghost-btn" onClick={addMore}>5 more</button> : null}
+              </>
             ) : (
               <>
                 <button className="primary-btn" onClick={() => go(`/level/${level}/continue`)}>Keep going</button>

@@ -85,8 +85,8 @@ function CourseBox({ level, course, onStart, busy, go }) {
           <p className="kicker">Comeback course</p>
           <h3>Start level {level} from where your memory is.</h3>
           <p className="muted">
-            First a quick check of every item. What you still know goes straight to Guru; what slipped goes to Relearn,
-            which you can grind any time. Only the long gaps run on real time. Pass at 90% of kanji on Guru.
+            First a quick check of every item. What you still know goes straight to Guru; what slipped goes to Relearn
+            and comes back over three clean rounds, one a day at most. Pass at 90% of kanji on Guru.
           </p>
         </div>
         <button className="go-btn" onClick={onStart} disabled={busy}>{busy ? "Setting up…" : `Start level ${level}`}</button>
@@ -103,7 +103,7 @@ function CourseBox({ level, course, onStart, busy, go }) {
         <span className="side-bar"><i style={{ width: `${pct}%` }} /></span>
         <p className="muted">
           {course.kanji_guru}/{course.kanji_needed} kanji to pass
-          {next ? ` · next real-time review ${next}` : ""}
+          {next ? ` · next round ${next}` : ""}
         </p>
       </div>
       <div className="course-actions">

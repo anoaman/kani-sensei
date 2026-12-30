@@ -5,13 +5,16 @@ does not replay WaniKani's first-time ladder:
 
 - Check: restarting a level puts every item up for a placement check, no
   unlock gating. Both halves right first try -> straight to Guru. Any miss ->
-  Relearn, with the teaching card shown.
-- Relearn: always available. Three clean passes, spaced through the
-  session, bring an item back to Guru; a miss costs one. The session spaces repeats, so a rotten item can
-  get back to Guru in one sitting.
+  Relearn.
+- Relearn: one round per item per day. Three clean rounds bring an item back
+  to Guru, the second a day after the first and the third two days after that;
+  a miss costs one. Three wins on three days hold far better than three wins
+  in one sitting (Rawson et al., 2018: 68% vs 26% a week later).
+- In every mode a missed half comes back until it's right, and the round is
+  scored on whether it was ever missed.
 - Reviews: Guru and up run on real time (1 week, 2 weeks, 1 month, 4
   months) with WaniKani's penalty. That's where retention is actually proven.
-- Study ahead: Guru+ items can be practised early. Right answers don't move
+- Study ahead: items that aren't due yet can be practised early. Right answers don't move
   them up (no fake progress); misses still drop them, because rot is rot.
 
 A level passes when 90% of its kanji are at Guru or above.
@@ -41,6 +44,10 @@ MODES = ("check", "relearn", "reviews", "ahead")
 
 # Hours until the next review after reaching each Guru+ stage (WaniKani).
 INTERVALS = {5: 167, 6: 335, 7: 719, 8: 2879}
+# Relearn waits in whole Jakarta days, so tonight's round is due tomorrow
+# morning instead of 24 hours later.
+RELEARN_DAYS = {2: 1, 3: 1, 4: 2}
+WIB = timezone(timedelta(hours=7))
 
 SCHEMA_STATEMENTS = (
     """
@@ -100,9 +107,13 @@ def ensure_schema(db):
 # --- SRS math (pure) -------------------------------------------------------
 
 def next_available(stage, now):
-    """Apprentice is always open; Guru+ waits on WaniKani's real-time gaps."""
+    """Relearn waits a day or two; Guru+ waits on WaniKani's real-time gaps."""
     if stage >= BURNED:
         return None
+    days = RELEARN_DAYS.get(stage)
+    if days:
+        midnight = now.astimezone(WIB).replace(hour=0, minute=0, second=0, microsecond=0)
+        return (midnight + timedelta(days=days)).astimezone(timezone.utc)
     hours = INTERVALS.get(stage)
     if hours is None:
         return now
@@ -134,10 +145,10 @@ def outcome(mode, stage, meaning_wrong, reading_wrong):
 def mode_for(stage, available_at, now):
     if stage <= 0:
         return "check"
-    if stage < GURU:
-        return "relearn"
     if stage >= BURNED:
         return None
+    if stage < GURU:
+        return "ahead" if available_at and available_at > now else "relearn"
     if available_at and available_at <= now:
         return "reviews"
     return "ahead"
@@ -308,7 +319,8 @@ def fetch_levels(db):
                count(c.subject_id) filter (where s.object_type = 'kanji' and c.srs_stage >= %s),
                count(c.subject_id) filter (where c.srs_stage >= %s),
                count(c.subject_id) filter (where c.srs_stage = 0),
-               count(c.subject_id) filter (where c.srs_stage between 1 and 4),
+               count(c.subject_id) filter (where c.srs_stage between 1 and 4
+                                             and (c.available_at is null or c.available_at <= now())),
                count(c.subject_id) filter (where c.srs_stage between 5 and 8 and c.available_at <= now()),
                bool_or(l.level is not null),
                bool_or(l.passed_at is not null)
@@ -423,9 +435,10 @@ def start_level(db, level):
 _QUEUE_FILTERS = {
     "check": ("c.srs_stage = 0", "case s.object_type when 'radical' then 0 when 'kanji' then 1 else 2 end, "
               "coalesce((s.raw->>'lesson_position')::int, 0), s.id"),
-    "relearn": ("c.srs_stage between 1 and 4", "c.srs_stage, c.available_at, s.id"),
+    "relearn": ("c.srs_stage between 1 and 4 and (c.available_at is null or c.available_at <= now())",
+                "c.srs_stage desc, c.available_at, s.id"),
     "reviews": ("c.srs_stage between 5 and 8 and c.available_at <= now()", "c.available_at, s.id"),
-    "ahead": ("c.srs_stage between 5 and 8 and c.available_at > now()", "c.available_at, s.id"),
+    "ahead": ("c.srs_stage between 1 and 8 and c.available_at > now()", "c.available_at, s.id"),
 }
 
 
@@ -436,7 +449,7 @@ QUEUE_COLUMNS = """
 
 
 def fetch_queue(db, level, mode, limit=BATCH):
-    """Next items for a mode. Relearn items on Apprentice 1 carry a teaching card."""
+    """Next items for a mode."""
     ensure_schema(db)
     if mode not in _QUEUE_FILTERS:
         raise ValueError("mode must be one of " + ", ".join(MODES))
@@ -453,10 +466,10 @@ def fetch_queue(db, level, mode, limit=BATCH):
         [level, limit],
         fetch=True,
     )
-    return {"level": level, "mode": mode, "items": [queue_item(db, row) for row in rows]}
+    return {"level": level, "mode": mode, "items": [queue_item(row) for row in rows]}
 
 
-def queue_item(db, row, now=None):
+def queue_item(row, now=None):
     """One QUEUE_COLUMNS row as a session item, tagged with its current mode."""
     (sid, item_level, object_type, characters, meaning, readings_raw, raw,
      stage, meaning_ok, reading_ok, available_at) = row
@@ -468,7 +481,7 @@ def queue_item(db, row, now=None):
         prompts.append("meaning")
     if reading and not reading_ok:
         prompts.append("reading")
-    item = {
+    return {
         "subject_id": sid,
         "level": item_level,
         "type": "vocabulary" if object_type == "kana_vocabulary" else object_type,
@@ -480,15 +493,6 @@ def queue_item(db, row, now=None):
         "needs_reading": reading,
         "prompts": prompts or (["meaning", "reading"] if reading else ["meaning"]),
     }
-    # Fresh off a miss (back on the floor): open with the teaching card.
-    if mode == "relearn" and stage == RELEARN_FLOOR:
-        try:
-            item["card"] = fetch_inspect(db, sid)
-            # The card's SRS label is the old WaniKani snapshot; the course has its own.
-            item["card"].update({"image_url": item["image_url"], "needs_reading": reading, "srs_name": None})
-        except Exception:
-            pass
-    return item
 
 
 def _aux_meanings(raw, kind):
@@ -593,14 +597,12 @@ def answer(db, subject_id, prompt_type, text=None, gave_up=False, second_look=Fa
             result = "wrong"
 
     correct = result in ("correct", "almost")
-    # A check is one look per half: a miss closes the half too. Everywhere
-    # else a half stays open until it's right, and each miss is counted.
-    closes = correct or mode == "check"
+    # A half stays open until it's right, and each miss is counted.
     if prompt_type == "meaning":
-        meaning_ok = meaning_ok or closes
+        meaning_ok = meaning_ok or correct
         meaning_wrong += 0 if correct else 1
     else:
-        reading_ok = reading_ok or closes
+        reading_ok = reading_ok or correct
         reading_wrong += 0 if correct else 1
 
     done = meaning_ok and (reading_ok or not has_reading)

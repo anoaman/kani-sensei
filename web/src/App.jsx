@@ -4,7 +4,7 @@ import TestView from "./TestView.jsx";
 import Gate from "./Gate.jsx";
 import CourseSession from "./CourseSession.jsx";
 import { LevelIndex, LevelPage } from "./LevelPages.jsx";
-import Home from "./Home.jsx";
+import Home, { Notebook } from "./Home.jsx";
 import ReadIndex from "./ReadIndex.jsx";
 import ReadLevel from "./ReadLevel.jsx";
 import ReadStory from "./ReadStory.jsx";
@@ -136,11 +136,13 @@ function Customize({ data, navigate, onClose }) {
 
   return (
     <div className="drawer-scrim" onClick={onClose}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Customize a session" onClick={(event) => event.stopPropagation()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Practice" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-head">
-          <div><p className="kicker">Customize</p><h2>Pick your own round.</h2></div>
+          <div><p className="kicker">Practice</p><h2>Pick your own round.</h2></div>
           <button className="drawer-close" onClick={onClose} aria-label="Close">Esc</button>
         </div>
+
+        <p className="muted">Extra rounds. They don't move your course or today's set.</p>
 
         <div className="drawer-section">
           <h3>Level</h3>
@@ -174,9 +176,11 @@ function Customize({ data, navigate, onClose }) {
         <div className="drawer-section">
           <h3>Session size</h3>
           <div className="count-row">
-            {[10, 20, 30, 40].map((value) => <button key={value} className={Number(focus.count) === value ? "active" : ""} onClick={() => update("count", value)}>{value}</button>)}
+            {[5, 10, 20, 40].map((value) => <button key={value} className={Number(focus.count) === value ? "active" : ""} onClick={() => update("count", value)}>{value}</button>)}
           </div>
         </div>
+
+        <Notebook go={(...args) => { onClose(); navigate(...args); }} />
 
         <div className="drawer-foot">
           <p><strong>{focus.levelMode === "single" ? `Level ${focus.min}` : `Levels ${focus.min}–${focus.max}`}</strong> · {focus.type === "mixed" ? "mixed content" : focus.type} · {focus.count} questions</p>
@@ -257,7 +261,7 @@ export default function App() {
             <SearchBox onOpen={setLookup} />
             <button className="pill-btn" onClick={() => navigate("/read")}>Read</button>
             <button className="pill-btn" onClick={() => navigate("/levels")}>Levels</button>
-            <button className="pill-btn" onClick={() => setCustomize(true)}>Customize <kbd className="wide-only">⌘K</kbd></button>
+            <button className="pill-btn" onClick={() => setCustomize(true)}>Practice <kbd className="wide-only">⌘K</kbd></button>
           </div>
         ) : null}
       </header>

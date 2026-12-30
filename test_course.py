@@ -51,8 +51,22 @@ class OutcomeTests(unittest.TestCase):
 
 
 class ClockTests(unittest.TestCase):
-    def test_apprentice_is_always_open(self):
-        self.assertEqual(next_available(3, NOW), NOW)
+    # NOW is 05:47 on Oct 9 in Jakarta; days roll over at 17:00 UTC.
+    def test_unchecked_items_are_open_now(self):
+        self.assertEqual(next_available(0, NOW), NOW)
+
+    def test_a_miss_comes_back_tomorrow(self):
+        self.assertEqual(next_available(RELEARN_FLOOR, NOW), datetime(2026, 10, 9, 17, 0, tzinfo=timezone.utc))
+
+    def test_first_clean_round_waits_until_tomorrow(self):
+        self.assertEqual(next_available(3, NOW), datetime(2026, 10, 9, 17, 0, tzinfo=timezone.utc))
+
+    def test_second_clean_round_waits_two_days(self):
+        self.assertEqual(next_available(4, NOW), datetime(2026, 10, 10, 17, 0, tzinfo=timezone.utc))
+
+    def test_late_night_practice_is_still_due_the_next_morning(self):
+        late = datetime(2026, 10, 9, 16, 50, tzinfo=timezone.utc)  # 23:50 in Jakarta
+        self.assertEqual(next_available(3, late), datetime(2026, 10, 9, 17, 0, tzinfo=timezone.utc))
 
     def test_guru_waits_a_week_rounded_down(self):
         self.assertEqual(next_available(GURU, NOW), datetime(2026, 10, 15, 21, 0, tzinfo=timezone.utc))
@@ -60,10 +74,14 @@ class ClockTests(unittest.TestCase):
 
     def test_mode_for(self):
         self.assertEqual(mode_for(0, NOW, NOW), "check")
-        self.assertEqual(mode_for(2, NOW + timedelta(days=1), NOW), "relearn")
+        self.assertEqual(mode_for(2, NOW - timedelta(minutes=1), NOW), "relearn")
+        self.assertEqual(mode_for(2, None, NOW), "relearn")
         self.assertEqual(mode_for(6, NOW - timedelta(minutes=1), NOW), "reviews")
         self.assertEqual(mode_for(6, NOW + timedelta(days=3), NOW), "ahead")
         self.assertIsNone(mode_for(9, None, NOW))
+
+    def test_relearn_done_today_only_counts_as_early_practice(self):
+        self.assertEqual(mode_for(3, NOW + timedelta(hours=10), NOW), "ahead")
 
 
 class SummaryTests(unittest.TestCase):
@@ -82,6 +100,12 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual((summary["kanji_guru"], summary["kanji_needed"]), (10, 9))
         self.assertTrue(summary["next_review_at"].startswith("2026-10-20"))
 
+    def test_relearn_waiting_for_tomorrow_is_not_due(self):
+        summary = level_summary([self.item("kanji", 3, "2026-10-09T17:00:00+00:00")], (NOW, None, 0), NOW)
+        self.assertEqual((summary["relearn"], summary["ahead"]), (0, 1))
+        self.assertIsNone(summary["next_mode"])
+        self.assertTrue(summary["next_review_at"].startswith("2026-10-09T17"))
+
     def test_buckets(self):
         self.assertEqual(stage_bucket(0), "unchecked")
         self.assertEqual(stage_bucket(3), "relearn")
@@ -89,7 +113,8 @@ class SummaryTests(unittest.TestCase):
 
 
 class FakeCourseDb:
-    def __init__(self, meaning="Big", readings=None, raw=None, stage=0):
+    def __init__(self, meaning="Big", readings=None, raw=None, stage=0, available_at=NOW):
+        self.available_at = available_at
         self.meaning = meaning
         self.readings = readings or [{"reading": "だい", "accepted_answer": True}]
         self.raw = raw or {}
@@ -110,19 +135,27 @@ class FakeCourseDb:
             return [(self.raw,)]
         if "from course_items" in sql and fetch:
             return [(
-                1, self.stage, NOW,
+                1, self.stage, self.available_at,
                 self.meaning_ok, self.reading_ok, self.meaning_wrong, self.reading_wrong,
                 "kanji", self.meaning,
                 [{"meaning": self.meaning, "primary": True}],
                 self.readings,
                 self.raw,
             )]
+        if "count(*) filter (where s.object_type = 'kanji')" in sql:
+            return [(10, 0, None)]
         if "select meanings, readings from wk_subjects" in sql:
             return [([{"meaning": self.meaning}], self.readings)]
         if "update course_items" in sql:
             self.updates.append(args)
             if args and "srs_stage" not in sql:
                 self.meaning_ok, self.reading_ok, self.meaning_wrong, self.reading_wrong = args[:4]
+            elif args:
+                self.stage = args[0]
+                if not args[2]:  # keep_clock
+                    self.available_at = args[3]
+                self.meaning_ok = self.reading_ok = False
+                self.meaning_wrong = self.reading_wrong = 0
             return []
         return []
 
@@ -142,6 +175,29 @@ class AnswerTests(unittest.TestCase):
         self.assertFalse(result.get("retry"))
         self.assertFalse(result["correct"])
         self.assertTrue(db.updates)
+
+    def test_a_missed_check_stays_open_until_it_is_right(self):
+        db = FakeCourseDb()
+        missed = answer(db, 1, "meaning", gave_up=True)
+        self.assertFalse(missed["item_done"])
+        self.assertFalse(db.meaning_ok)
+        self.assertFalse(answer(db, 1, "reading", text="だい")["item_done"])
+        done = answer(db, 1, "meaning", text="big")
+        self.assertTrue(done["item_done"])
+        self.assertEqual(done["stage"], RELEARN_FLOOR)
+
+    def test_a_clean_check_still_goes_straight_to_guru(self):
+        db = FakeCourseDb()
+        answer(db, 1, "meaning", text="big")
+        self.assertEqual(answer(db, 1, "reading", text="だい")["stage"], GURU)
+
+    def test_only_one_clean_round_counts_per_day(self):
+        db = FakeCourseDb(stage=2)
+        for _ in range(3):
+            answer(db, 1, "meaning", text="big")
+            result = answer(db, 1, "reading", text="だい")
+        self.assertEqual(result["mode"], "ahead")
+        self.assertEqual(result["stage"], 3)
 
 
 if __name__ == "__main__":

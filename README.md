@@ -6,7 +6,7 @@ level and subject type.
 
 The product has four user-facing areas:
 
-- **Today** — one decay-weighted daily prescription and a direct path to WaniKani.
+- **Today** — five items a day, drilled WaniKani-style on a once-a-day schedule. See `PHASE8.md`.
 - **Practice** — choose a single level or range, Kanji/Vocabulary/Radicals/Mixed,
   and a 10–40 question session.
 - **Progress** — recovery summary and the levels under the most pressure.
@@ -19,7 +19,8 @@ but are no longer separate destinations competing for attention.
 
 | Endpoint | Method | Auth | Description |
 |---|---|---|---|
-| `/` | GET | public | Today — recommended recovery session |
+| `/` | GET | public | Today — the daily set and streak |
+| `/api/course` | GET/POST | public | Levels, daily set, `?action=answer`, `?action=more` |
 | `/practice` | GET | public | Focused-session builder |
 | `/session` | GET | public | Unified typed-recall session |
 | `/progress` | GET | public | Recovery summary and level pressure |
