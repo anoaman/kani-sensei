@@ -23,10 +23,6 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  overview: (params = {}) => {
-    const qs = new URLSearchParams(params).toString();
-    return request(`/api/overview${qs ? `?${qs}` : ""}`);
-  },
   startQuiz: (body) =>
     request("/api/quiz", { method: "POST", body: JSON.stringify(body) }),
   answerQuiz: (body) =>

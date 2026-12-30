@@ -167,7 +167,6 @@ function Recap({
 export default function TestView({
   data,
   title,
-  blurb,
   defaultObjectTypes = ["kanji"],
   defaultKind = "recall",
   defaultPool = "decay",
@@ -181,8 +180,8 @@ export default function TestView({
   const query = readQuery();
   const [saved] = useState(readSetup);
   const suggested = data?.decay?.summary?.suggested_levels || [];
-  const fallbackMin = suggested.length ? Math.min(...suggested) : 14;
-  const fallbackMax = suggested.length ? Math.max(...suggested) : 18;
+  const fallbackMin = suggested.length ? Math.min(...suggested) : 1;
+  const fallbackMax = suggested.length ? Math.max(...suggested) : 1;
   const defaultMin = query.min ?? saved.minLevel ?? fallbackMin;
   const defaultMax = query.max ?? saved.maxLevel ?? fallbackMax;
 
@@ -585,7 +584,6 @@ export default function TestView({
       <div className="section-head">
         <div>
           <h2>{title}</h2>
-          <p>{blurb}</p>
         </div>
       </div>
 

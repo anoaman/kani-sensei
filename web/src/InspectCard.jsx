@@ -193,7 +193,7 @@ export function InspectDrawer({ subjectId, onClose }) {
       <aside className="drawer" role="dialog" aria-modal="true" aria-label="Item" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-head">
           <div><p className="kicker">Item</p></div>
-          <button className="drawer-close" onClick={onClose} aria-label="Close">Esc</button>
+          <button className="drawer-close" onClick={onClose}>Close</button>
         </div>
         {card ? <InspectCard card={card} onOpenRelated={setCurrent} /> : <p className="muted">Loading…</p>}
       </aside>

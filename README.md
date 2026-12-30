@@ -6,7 +6,7 @@ level and subject type.
 
 The product has four user-facing areas:
 
-- **Today** — five items a day, drilled WaniKani-style on a once-a-day schedule. See `PHASE8.md`.
+- **Today** — five items a day, drilled WaniKani-style on a once-a-day schedule. See `PHASE8.md`, and `PHASE9.md` for the screens.
 - **Practice** — choose a single level or range, Kanji/Vocabulary/Radicals/Mixed,
   and a 10–40 question session.
 - **Progress** — recovery summary and the levels under the most pressure.
