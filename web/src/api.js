@@ -23,13 +23,6 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  startQuiz: (body) =>
-    request("/api/quiz", { method: "POST", body: JSON.stringify(body) }),
-  answerQuiz: (body) =>
-    request("/api/quiz?action=answer", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
   startDrill: (body) =>
     request("/api/drill", { method: "POST", body: JSON.stringify(body) }),
   answerDrill: (body) =>
@@ -37,14 +30,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  undoDrill: (body) =>
-    request("/api/drill?action=undo", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
   drillStats: () => request("/api/drill?action=stats"),
-  getDrill: (sessionId) =>
-    request(`/api/drill?session_id=${encodeURIComponent(sessionId)}`),
   levels: () => request("/api/course?action=levels"),
   courseLevel: (level) => request(`/api/course?level=${encodeURIComponent(level)}`),
   startCourse: (level) =>
@@ -52,12 +38,6 @@ export const api = {
   courseQueue: (level, mode) =>
     request(`/api/course?action=queue&level=${encodeURIComponent(level)}&mode=${encodeURIComponent(mode)}`),
   sky: () => request("/api/course?action=sky"),
-  gateStatus: () => request("/api/gate"),
-  gateStart: () => request("/api/gate?action=start", { method: "POST", body: "{}" }),
-  gateSeen: (gateId, questionId) =>
-    request("/api/gate?action=seen", { method: "POST", body: JSON.stringify({ gate_id: gateId, question_id: questionId }) }),
-  gateFinish: (gateId) =>
-    request("/api/gate?action=finish", { method: "POST", body: JSON.stringify({ gate_id: gateId }) }),
   daily: () => request("/api/course?action=daily"),
   dailyMore: () => request("/api/course?action=more", { method: "POST", body: "{}" }),
   courseAnswer: (body) =>

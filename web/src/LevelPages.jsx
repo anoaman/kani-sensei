@@ -236,7 +236,7 @@ export function LevelPage({ level, go }) {
             <div className="fold-actions">
               <button className="ghost-btn" onClick={() => go(`/read/level/${level}`)}>Read this level</button>
               <button className="ghost-btn" onClick={() => go(`/level/${level}/web`)}>Kanji web</button>
-              <button className="ghost-btn" onClick={() => go(`/session?min=${level}&max=${level}&count=10&types=radical,kanji,vocabulary&pool=decay&go=1`)}>Practice 10</button>
+              <button className="ghost-btn" onClick={() => go(`/session?min=${level}&max=${level}&count=10&types=radical,kanji,vocabulary&pool=decay`)}>Practice 10</button>
               {data.course.started ? <button className="ghost-btn" onClick={start} disabled={busy}>Restart level</button> : null}
             </div>
           </details>
