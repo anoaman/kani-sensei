@@ -18,12 +18,14 @@ export function setSoundEnabled(on) {
   }
 }
 
-export function SoundToggle() {
+// `compact` is a single note for the drill bar, struck through when off.
+export function SoundToggle({ compact = false, short = false }) {
   const [on, setOn] = useState(soundEnabled);
   return (
     <button
       type="button"
-      className="text-btn sound-toggle"
+      className={compact ? `icon-btn sound-note${on ? "" : " off"}` : "text-btn sound-toggle"}
+      aria-label={compact || short ? "Sound" : undefined}
       aria-pressed={on}
       onClick={() => {
         const next = !on;
@@ -31,7 +33,7 @@ export function SoundToggle() {
         setSoundEnabled(next);
       }}
     >
-      {on ? "Sound on" : "Sound off"}
+      {compact ? "♪" : short ? (on ? "On" : "Off") : on ? "Sound on" : "Sound off"}
     </button>
   );
 }

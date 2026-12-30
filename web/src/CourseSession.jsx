@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toKana } from "wanakana";
 import { api } from "./api.js";
+import { MissExercise, StageMove, useVisibleFrame } from "./DrillParts.jsx";
+import { exerciseFor } from "./exercise.js";
+import { TodayRead } from "./Home.jsx";
 import InspectCard from "./InspectCard.jsx";
 import { Glyph } from "./LevelPages.jsx";
-import { MissHint, Mnemonic } from "./Mnemonic.jsx";
+import { MissHint } from "./Mnemonic.jsx";
 import { SoundToggle, soundEnabled } from "./sound.jsx";
 
 const TYPE_LABEL = { radical: "Radical", kanji: "Kanji", vocabulary: "Vocabulary", kana_vocabulary: "Vocabulary" };
@@ -79,21 +82,30 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   const [shake, setShake] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [details, setDetails] = useState(false);
+  const [practice, setPractice] = useState(null); // after a miss: "on", then "done"
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [stats, setStats] = useState({ answered: 0, correct: 0, done: [], passed: false });
   const [today, setToday] = useState(null); // daily: { done, total, streak, completed }
   const composing = useRef(false);
   const inputRef = useRef(null);
+  const goRef = useRef(null);
   const secondLook = useRef(false);
 
   const current = queue[0] || null;
   const item = current ? items[current.subject_id] : null;
   const type = typeOf(item);
   const isReading = current?.prompt_type === "reading";
+  const drilling = phase === "quiz" && Boolean(current && item);
+  const frame = useVisibleFrame(drilling);
+  const exercise = useMemo(
+    () => (feedback && !feedback.correct ? exerciseFor(feedback.inspect, current?.prompt_type) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [feedback],
+  );
 
   useEffect(() => {
-    onFocus?.(phase === "quiz");
+    onFocus?.(phase === "quiz" ? "drill" : false);
     return () => onFocus?.(false);
   }, [phase, onFocus]);
 
@@ -177,6 +189,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
       if (!result.correct) {
         setMissed((prev) => new Set(prev).add(result.subject_id));
         bump();
+        inputRef.current?.blur(); // put the phone keyboard away: there's something to read
       }
       setStats((prev) => {
         const done = result.item_done
@@ -203,6 +216,7 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
     setFeedback(null);
     setTyped("");
     setDetails(false);
+    setPractice(null);
     let rest = queue.slice(1);
     if (!result.correct) {
       // The half stays open until it's right: bring it back in a few.
@@ -213,19 +227,31 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
     }
     setQueue(rest);
     if (!rest.length) setPhase("done");
+    // iOS only opens the keyboard from inside a tap, so this can't wait for the effect.
+    else inputRef.current?.focus();
   }
 
+  // The one button under the question: check, then the quick exercise after a miss, then on.
+  function advance() {
+    if (!feedback) submit();
+    else if (exercise && !practice) setPractice("on");
+    else next();
+  }
+
+  // Enter works with nothing focused too; the form and the tiles handle their own.
   useEffect(() => {
     function onKey(event) {
-      if (composing.current || event.repeat) return;
-      if (phase === "quiz" && feedback && event.key === "Enter") {
-        event.preventDefault();
-        next();
-      }
+      if (event.key !== "Enter" || event.repeat || !feedback || event.target.closest?.("button, a, input")) return;
+      event.preventDefault();
+      advance();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  useEffect(() => {
+    if (practice === "done") goRef.current?.focus();
+  }, [practice]);
 
   async function addMore() {
     setPhase("loading");
@@ -243,25 +269,116 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
   const info = daily ? { title: "Today's set" } : MODE_INFO[mode] || MODE_INFO.check;
   const title = daily ? "Today's set" : `Level ${level} · ${info.title}`;
   const backTo = daily ? "dojo" : `/level/${level}`;
-  const remaining = new Set(queue.map((q) => q.subject_id)).size;
+  const total = daily && today ? today.total : Object.keys(items).length;
+  const cleared = daily && today ? today.done : stats.done.length;
+
+  if (drilling) {
+    const answer = isReading
+      ? (feedback?.inspect?.readings || []).map((r) => r.reading).join(" / ")
+      : (feedback?.inspect?.meanings || []).join(", ");
+    const label = !feedback ? "Check" : practice === "on" ? "Skip" : exercise && !practice ? "Got it" : "Continue";
+    return (
+      <section className="drill" ref={frame} aria-label={title}>
+        <header className="drill-bar">
+          <button type="button" className="icon-btn" aria-label={daily ? "Back to Today" : `Back to level ${level}`} onClick={() => go(backTo)}>×</button>
+          <div className="drill-pips" role="img" aria-label={`${cleared} of ${total} done`}>
+            {Array.from({ length: total }, (_, i) => <i key={i} className={i < cleared ? "on" : ""} />)}
+          </div>
+          <b className="drill-count">{cleared}/{total}</b>
+          <SoundToggle compact />
+        </header>
+
+        <div className={`drill-card${shake ? " shake" : ""}`}>
+          <div className={`prompt-band t-${type}${isReading ? " reading" : ""}`}>
+            <span>{TYPE_LABEL[type]} <b>{isReading ? "Reading" : "Meaning"}</b></span>
+            {item.stage_name ? <span className="band-meta">{item.stage_name}</span> : null}
+          </div>
+          {practice ? (
+            <MissExercise exercise={exercise} card={feedback.inspect} item={item} onDone={() => setPractice("done")} />
+          ) : (
+            <>
+              <div className={`drill-glyph${feedback ? (feedback.correct ? " ok" : " small") : ""}`} style={{ "--n": Math.max(1, [...(item.characters || "・")].length) }}>
+                <Glyph item={item} className="chars" />
+              </div>
+              {error ? <div className="error">{error}</div> : null}
+              {hint && !feedback ? <p className="drill-hint" role="status">{hint}</p> : null}
+              {feedback ? (
+                <div className={`verdict-box ${feedback.correct ? "ok" : "nope"}`} role="status">
+                  <p className="verdict-answer" lang={isReading ? "ja" : "en"}>{answer}</p>
+                  {feedback.submitted && (!feedback.correct || feedback.almost) ? (
+                    <p className="meta">{feedback.almost ? "Close enough. " : ""}You typed {feedback.submitted}</p>
+                  ) : null}
+                  {feedback.correct && !feedback.item_done ? <p className="meta">{isReading ? "Meaning" : "Reading"} still to come.</p> : null}
+                  {!feedback.correct && feedback.inspect ? <MissHint card={feedback.inspect} promptType={current.prompt_type} parts /> : null}
+                  {!feedback.correct ? <p className="meta">Comes back in a few. The miss counts.</p> : null}
+                  {feedback.item_done ? <StageMove result={feedback} /> : null}
+                  {feedback.level_passed ? <p className="unlock-note">Level {item.level} passed.</p> : null}
+                  {details && feedback.inspect ? <InspectCard card={feedback.inspect} showEnglish={!feedback.correct} /> : null}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <form
+          className={`drill-dock${feedback && !feedback.correct ? " no-input" : ""}`}
+          onSubmit={(event) => { event.preventDefault(); if (!composing.current) advance(); }}
+        >
+          {/* One input for the whole set: swapping it would close the phone keyboard between questions. */}
+          <input
+            ref={inputRef}
+            value={typed}
+            lang={isReading ? "ja" : "en"}
+            className={`${isReading ? "answer-reading" : "answer-meaning"}${feedback?.correct ? " ok" : ""}`}
+            aria-label={isReading ? "Reading" : "Meaning"}
+            placeholder={isReading ? "答え" : "Meaning"}
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint={feedback ? "next" : "go"}
+            tabIndex={feedback && !feedback.correct ? -1 : 0}
+            onKeyDown={(event) => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
+            onChange={(event) => {
+              if (feedback || busy) return;
+              const value = event.target.value;
+              setTyped(isReading && !composing.current ? toKana(value.toLowerCase(), { IMEMode: true }) : value);
+              if (hint) setHint("");
+            }}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
+          />
+          <button
+            ref={goRef}
+            className={practice === "on" ? "ghost-btn" : "primary-btn"}
+            type="submit"
+            onMouseDown={(event) => event.preventDefault()} // keep the input, and the keyboard, where they are
+            disabled={!feedback && (busy || !typed.trim())}
+          >
+            {label}
+          </button>
+          <div className="drill-foot">
+            {!feedback ? (
+              <button type="button" className="text-btn" onMouseDown={(event) => event.preventDefault()} onClick={() => submit(true)} disabled={busy}>I don’t know</button>
+            ) : feedback.inspect && !practice ? (
+              <button type="button" className="text-btn" onClick={() => setDetails(!details)}>{details ? "Hide details" : "Item details"}</button>
+            ) : null}
+          </div>
+        </form>
+      </section>
+    );
+  }
 
   return (
     <section className="panel focus-panel">
-      <div className="section-head level-head">
-        <div>
-          <button className="quiet-link" onClick={() => go(backTo)}>{daily ? "← Home" : `← Level ${level}`}</button>
-          <h2>{title}</h2>
-        </div>
-        {phase === "quiz" ? (
-          <div className="muted session-tools">
-            <span>
-              {daily && today ? <><b>{today.done}/{today.total}</b> today · </> : null}
-              {remaining} {remaining === 1 ? "item" : "items"} left · {stats.correct}/{stats.answered} correct
-            </span>
-            <SoundToggle />
+      {phase === "done" ? null : (
+        <div className="section-head level-head">
+          <div>
+            <button className="quiet-link" onClick={() => go(backTo)}>{daily ? "← Today" : `← Level ${level}`}</button>
+            <h2>{title}</h2>
           </div>
-        ) : null}
-      </div>
+        </div>
+      )}
       {error ? <div className="error">{error}</div> : null}
 
       {phase === "loading" ? <p className="muted">Loading…</p> : null}
@@ -273,105 +390,28 @@ export default function CourseSession({ level, mode, daily = false, go, onFocus 
         </div>
       ) : null}
 
-      {phase === "quiz" && current && item ? (
-        <div className={`quiz-stage surface ${shake ? "shake" : ""}`}>
-          <div className={`prompt-band t-${type}${isReading ? " reading" : ""}`}>
-            <span>{TYPE_LABEL[type]} <b>{isReading ? "Reading" : "Meaning"}</b></span>
-            {item.stage_name ? <span className="band-meta">{item.stage_name}</span> : null}
-          </div>
-          <div className="prompt"><Glyph item={item} className="chars" /></div>
-
-          {!feedback ? (
-            <form className="recall-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-              <input
-                ref={inputRef}
-                value={typed}
-                lang={isReading ? "ja" : "en"}
-                className={isReading ? "answer-reading" : "answer-meaning"}
-                placeholder={isReading ? "答え" : "Your response"}
-                autoComplete="off"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                disabled={busy}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setTyped(isReading && !composing.current ? toKana(value.toLowerCase(), { IMEMode: true }) : value);
-                  if (hint) setHint("");
-                }}
-                onCompositionStart={() => { composing.current = true; }}
-                onCompositionEnd={() => { composing.current = false; }}
-              />
-              <button className="primary-btn" type="submit" disabled={busy || !typed.trim()}>Check</button>
-            </form>
-          ) : null}
-          {hint && !feedback ? <p className="drill-hint">{hint}</p> : null}
-
-          {!feedback ? (
-            <button type="button" className="text-btn" onClick={() => submit(true)} disabled={busy}>I don’t know</button>
-          ) : (
-            <div className={`reveal ${feedback.correct ? "ok" : "nope"}`}>
-              <strong>
-                {feedback.correct
-                  ? feedback.almost ? "Close enough. Watch the spelling." : "Correct."
-                  : feedback.gave_up ? "Here it is." : "Not quite."}
-              </strong>{" "}
-              {isReading
-                ? (feedback.inspect?.readings || []).map((r) => r.reading).join(" / ")
-                : (feedback.inspect?.meanings || []).join(", ")}
-              {feedback.submitted && (!feedback.correct || feedback.almost) ? <div className="meta">You said {feedback.submitted}</div> : null}
-              {!feedback.correct && feedback.inspect ? (
-                <MissHint card={feedback.inspect} promptType={current.prompt_type} parts />
-              ) : null}
-              {!feedback.correct ? (
-                <div className="meta">It comes back in a few. This miss counts.</div>
-              ) : null}
-              {feedback.item_done && feedback.stage_name ? (
-                <div className={`stage-change ${feedback.stage < feedback.previous_stage || (feedback.mode === "check" && feedback.stage < 5) ? "down" : feedback.stage === feedback.previous_stage ? "" : "up"}`}>
-                  {feedback.mode === "check" && feedback.stage < 5
-                    ? `→ ${feedback.stage_name}`
-                    : feedback.stage === feedback.previous_stage
-                      ? `Held at ${feedback.stage_name}`
-                      : `${feedback.stage < feedback.previous_stage ? "↓" : "↑"} ${feedback.stage_name}`}
-                  {feedback.next_review_at ? ` · next round ${new Date(feedback.next_review_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}
-                </div>
-              ) : null}
-              {feedback.level_passed ? <div className="unlock-note">Level {item.level} passed.</div> : null}
-              {details && feedback.inspect ? <InspectCard card={feedback.inspect} showEnglish={!feedback.correct} /> : null}
-              <div className="reveal-actions">
-                <button className="primary-btn" onClick={next}>Continue <kbd>Enter</kbd></button>
-                {feedback.inspect ? <button className="ghost-btn" onClick={() => setDetails(!details)}>{details ? "Hide details" : "Item details"}</button> : null}
-              </div>
-            </div>
-          )}
-        </div>
-      ) : null}
-
       {phase === "done" ? (
-        <div className="quiz-stage surface">
-          <p className="kicker">{info.title} done</p>
-          {daily && today ? (
-            <p className="daily-done">
-              <b>{today.total}/{today.total}</b> today · <span className="streak">{today.streak || 1}-day streak</span>
-            </p>
-          ) : null}
-          {daily && !stats.answered ? <h3>Already done today. Same time tomorrow.</h3> : <h3>
-            {stats.done.length} items · {stats.answered ? Math.round((stats.correct / stats.answered) * 100) : 0}% of answers right.
-          </h3>}
+        <div className="finish">
+          <h1>{daily ? "Done for today." : `${info.title} done.`}</h1>
+          <p className="finish-line">
+            {daily && today ? <span className="streak">{today.streak || 1}-day streak</span> : null}
+            {stats.answered ? <span>{Math.round((stats.correct / stats.answered) * 100)}% of answers right</span> : null}
+          </p>
           <div className="glyph-row">
             {stats.done.map((done) => (
-              <span key={done.subject_id} className={`glyph-chip ${done.stage < done.previous_stage || (done.mode === "check" && done.stage < 5) ? "down" : "up"}`}>
-                <span className="glyph" lang="ja">{done.characters || "・"}</span>
+              <span key={done.subject_id} className={`glyph-chip t-${typeOf(done)}`}>
+                <Glyph item={done} className="glyph" />
                 <span className="meta">{done.stage_name}</span>
               </span>
             ))}
           </div>
           {stats.passed ? <p className="unlock-note">{level ? `Level ${level}` : "Level"} passed.</p> : null}
           {lastSentence ? <LastSentence pick={lastSentence} /> : null}
+          {daily ? <TodayRead go={go} /> : null}
           <div className="reveal-actions">
             {daily ? (
               <>
-                <button className="primary-btn" onClick={() => go("dojo")}>Home</button>
+                <button className="primary-btn" onClick={() => go("dojo")}>Done</button>
                 {today?.more ? <button className="ghost-btn" onClick={addMore}>5 more</button> : null}
               </>
             ) : (

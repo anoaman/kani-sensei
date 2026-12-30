@@ -59,7 +59,7 @@ export default function SearchBox({ onOpen }) {
   if (!open) {
     return (
       <button type="button" className="pill-btn" onClick={() => setOpen(true)}>
-        Look up <kbd>/</kbd>
+        Look up <kbd className="wide-only">/</kbd>
       </button>
     );
   }
@@ -79,6 +79,7 @@ export default function SearchBox({ onOpen }) {
         autoCapitalize="off"
         autoCorrect="off"
       />
+      <button type="button" className="text-btn" onClick={close}>Close</button>
       {query.trim() ? (
         <div className="lookup-results" role="listbox">
           {results.length ? results.map((item) => (
