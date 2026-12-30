@@ -208,6 +208,11 @@ p { line-height: 1.6; }
 .setup-line { margin: 0 0 16px; font: 500 26px var(--serif); }
 .recap-links { display: flex; gap: 18px; margin-top: 16px; }
 .miss-hint { margin-top: 12px; }
+.miss-hint + .meta { margin-top: 12px; }
+.drawer .notebook-strip { margin: 0; border-top: 0; }
+.last-sentence { margin: 22px 0; padding: 14px 16px; border-left: 3px solid var(--ver); }
+.last-sentence .last-ja { margin: 6px 0 4px; font-family: var(--jp); font-size: 21px; line-height: 1.7; }
+.last-sentence mark { background: none; color: var(--ver); font-weight: 700; }
 .notebook-strip { display: grid; gap: 12px; margin: 8px 0 36px; padding-top: 22px; border-top: 1px solid var(--line); }
 .notebook-head { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
 .notebook-head strong { font: 500 22px var(--serif); }
@@ -330,13 +335,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .glyph-chip.down { border-color: var(--ver); }
 .glyph-chip.t-radical .glyph, .glyph-chip.t-kanji .glyph, .glyph-chip.t-vocabulary .glyph { color: var(--type); }
 
-.lesson-card { display: grid; gap: 18px; }
-.lesson-glyph { text-align: center; padding: 10px 0 4px; }
-.lesson-glyph .chars { color: inherit; }
-.lesson-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px; }
-.lesson-facts .kicker, .lesson-parts .kicker, .lesson-mnemonics .kicker { margin-bottom: 4px; }
+.lesson-parts .kicker { margin-bottom: 4px; }
 .fact-main { margin: 0; font-family: var(--serif); font-size: 22px; font-weight: 700; }
-.lesson-facts .muted { margin: 4px 0 0; }
 .mnemonic { margin: 0 0 14px; line-height: 1.6; }
 .mnemonic mark { background: none; padding: 0 2px; font-weight: 600; border-bottom: 2px solid currentColor; }
 .mn-radical { color: var(--radical); }
@@ -344,13 +344,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .mn-vocabulary { color: var(--vocabulary); }
 .mn-reading { color: var(--ink); background: var(--paper-deep) !important; }
 .mn-ja { color: var(--ink); font-family: var(--jp); }
-.lesson-sentence { padding: 12px 14px; border-left: 3px solid var(--line); }
-.lesson-sentence p { margin: 0; }
-.lesson-sentence p[lang="ja"] { font-family: var(--jp); font-size: 17px; margin-bottom: 4px; }
-.lesson-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 24px; }
-.lesson-dots { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-.lesson-dots button { min-width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 3px; background: none; font-family: var(--jp); cursor: pointer; }
-.lesson-dots button.active { border-color: var(--ink); background: var(--ink); color: var(--paper); }
 
 
 /* --- Home --------------------------------------------------------------- */
@@ -452,9 +445,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .field-caption > span:last-child { display: grid; text-align: left; line-height: 1.2; }
 .field-caption b { font-size: 13px; }
 .field-caption small { font-size: 11px; color: var(--ink-soft); }
-.warmup-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 460px); gap: 48px; align-items: center; margin-top: 46px; padding-top: 38px; border-top: 1px solid var(--line); }
-.warmup-copy h2 { margin: 6px 0 10px; font-family: var(--serif); font-size: clamp(28px, 4vw, 40px); }
-.warmup-copy .muted { max-width: 420px; margin: 0; line-height: 1.55; }
 
 @media (max-width: 860px) {
   .app-shell { width: min(100% - 32px, 1240px); }
@@ -493,13 +483,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .course-actions .go-btn { width: 100%; padding: 0 14px; }
   .item-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .item-grid.vocabulary { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-  .lesson-nav { flex-wrap: wrap; }
-  .lesson-dots { order: -1; width: 100%; }
   .home { padding-top: 20px; }
   .home-hero { grid-template-columns: 1fr; gap: 30px; padding-bottom: 30px; }
   .home-next .go-btn { width: 100%; }
   .kanji-field { height: 280px; }
-  .warmup-section { grid-template-columns: 1fr; gap: 20px; }
   .sky { grid-template-columns: 1fr; gap: 6px; }
   .sky-col { grid-template-columns: 30px 1fr; justify-items: start; align-items: start; gap: 8px; }
   .sky-label { border-bottom: 0; border-right: 1px solid var(--line); text-align: left; padding: 0; }
